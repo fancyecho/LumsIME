@@ -7,9 +7,10 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: macos-15
+    # The code builds against the macOS 26.4+ SDK; macos-26 ships Xcode 26.6.
+    runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Build Universal LumaIME.app
         run: ./scripts/build.sh

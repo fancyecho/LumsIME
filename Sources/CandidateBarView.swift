@@ -531,6 +531,9 @@ private struct CellHit: ViewModifier {
                 .contentShape(Rectangle())
                 .onHover { inside in
                     if inside {
+                        // (Not when the words moved under a pointer that hasn't; see pointerAtUpdate.)
+                        let pointer = NSEvent.mouseLocation, still = model.pointerAtUpdate
+                        guard hypot(pointer.x - still.x, pointer.y - still.y) > 1 else { return }
                         model.hovered = index
                     } else if model.hovered == index {
                         model.hovered = nil
@@ -594,10 +597,16 @@ private struct PageMark: View {
     @ViewBuilder
     private func arrow(_ systemName: String, enabled: Bool, hovered: Binding<Bool>, delta: Int) -> some View {
         let strength = enabled ? (hovered.wrappedValue ? 0.95 : 0.6) : 0.2
+        // A target a few points wider than the glyph, taken back out of the layout, so it's
+        // easier to hit and lays out (and looks) exactly as before.
         let icon = Image(systemName: systemName)
             .foregroundStyle(pass.ink(strength))
             .padding(2)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
             .contentShape(Rectangle())
+            .padding(.horizontal, -6)
+            .padding(.vertical, -2)
         if pass == .frame && enabled {
             icon
                 .onHover { hovered.wrappedValue = $0 }

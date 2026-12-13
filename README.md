@@ -82,9 +82,11 @@ curl -fsSL https://raw.githubusercontent.com/fancyecho/LumsIME/main/scripts/get.
 
 输入法菜单精简保留了最高频操作（**光效**、**智能纠错**、**AI 辅助**、**偏好设置…**、**重新部署**、**检查更新…**）；其余外观、输入、AI 与隐私（含**按应用排除列表**）选项统一收纳在原生多标签的**偏好设置**窗口中，并随系统语言自动切换中文 / English 界面。
 
+「偏好设置 → 输入」里可以改**每页候选数**、关掉**中文标点**、指定**默认英文的应用**（比如终端，新的输入框从英文开始）；进入一个和上一个输入框中英状态不同的输入框时，光标处会闪一下「中 / A」。「偏好设置 → 技巧」列出了所有按键和候选上各种标记的意思。配置文件写错导致部署失败时，Luma 会弹出提示，菜单里也会出现「部署失败 · 打开配置目录」。
+
 ### 自定义
 
-配置与用户词库在 `~/Library/Luma/`。例如修改 `default.custom.yaml` 调整每页候选数：
+配置与用户词库在 `~/Library/Luma/`。每页候选数可以直接在偏好设置里改；也可以手动修改 `default.custom.yaml`：
 
 ```yaml
 patch:
@@ -124,7 +126,7 @@ patch:
 
 日常打字最常错的不是生僻词，而是虚词：「我们开个会**把**」「下周**在**讨论」「这个**家个**太贵了」。Luma 用三样东西来解决：
 
-- **语法模型**：[万象语法模型](https://github.com/amzxyz/rime-wanxiang-data)（约 390 MB）告诉 Rime 哪些词常在一起出现，于是「开个会」后面是「吧」，「价格」不会被拆成「家个」。它太大，没有放进安装包：装好后 Luma 会在后台下载一次，核对 SHA-256，然后自动启用；下载进度在输入法菜单的「语法模型」里。下载完之前照常能用，只是没有模型。不想要可以在菜单里关掉，会同时删除这个文件。
+- **语法模型**：[万象语法模型](https://github.com/amzxyz/rime-wanxiang-data)（约 390 MB）告诉 Rime 哪些词常在一起出现，于是「开个会」后面是「吧」，「价格」不会被拆成「家个」。它太大，没有放进安装包：装好后 Luma 会在后台下载一次，核对 SHA-256，然后自动启用；下载进度在输入法菜单的「语法模型」里。自动下载只走非计费网络（开着低数据模式时也会等），中断了会接着下，失败后隔一段时间再试；在偏好设置里点「立即下载」可以马上开始。下载完之前照常能用，只是没有模型。不想要可以在菜单里关掉，会同时删除这个文件。
 - **聊天常用语**：雾凇的词频来自书面语料，「马上到」「你别着急」这类聊天天天打的话词频很低，所以简拼 `msd` 先出「陌生的」。Luma 给几百条常用语抬了词频（`Support/rime/luma_chat.txt`），`mtj` 现在先出「明天见」。
 - **虚词规则**：句末的「把」改成「吧」，句末的「以下」改成「一下」，「需要 / 能不能 / 下周……」和动词之间的「在」改成「再」。规则窄到几乎不会错；改过的句子排第一，原句紧跟在后面。
 
@@ -148,7 +150,7 @@ Rime 会记住同一个读音你常选哪个词。Luma 再多记一层：你在�
 
 词库跟不上的新词——网络流行语、专业术语、产品和人名——可以交给大语言模型推测。打字停顿约 0.3 秒后，Luma 把正在输入的拼音、本地候选和光标前的上文发给所选模型；模型最多给出 3 个读法，读音相近时也不会只剩一个。请求在后台进行，不会让打字等待，拼音变了就丢弃过时的回复。
 
-**候选不会跳。** 回复到达时，候选框里已经显示的词一个都不挪：模型的读法（最多 3 个）一起排在候选条最右端，用竖线隔开，编号固定是 **8、9、0**（每页 7 个候选，所以不会和前面冲突），Tab 也能上屏第一个；已经排在前三位的读法不重复显示，只在原处加上 ✦。等待回复时，那里有一个闪烁的 ✦。用方向键选词或翻页后，这一批候选也不再变动。
+**候选不会跳。** 回复到达时，候选框里已经显示的词一个都不挪：模型的读法（最多 3 个）一起排在候选条最右端，用竖线隔开，编号固定是 **8、9、0**（每页 7 个候选，所以不会和前面冲突；改了每页候选数就用剩下的数字键），Tab 也能上屏第一个；已经排在前三位的读法不重复显示，只在原处加上 ✦。等待回复时，那里有一个闪烁的 ✦。用方向键选词或翻页后，这一批候选也不再变动。
 
 **排在第一位的**只由按键那一刻已经知道的事决定，依次是：你以前为这段拼音选过的 AI 候选（前面没有上文时）、你的接字习惯、同样上文下已经问过的模型首选——当 Rime 的第一位只是临时拼凑的词组（比如把 daishuyuzishi 拼成「带属于姿势」），或者模型根据上文判断它有把握时——否则是 Rime 自己的第一位。所以第一次遇到「代数余子式」要按 8，选过一次以后它就直接排第一。排第一的候选会被选中，空格直接上屏。
 
@@ -162,7 +164,7 @@ Rime 会记住同一个读音你常选哪个词。Luma 再多记一层：你在�
 
 Luma 每天会在后台检查一次 [GitHub Releases](https://github.com/fancyecho/LumsIME/releases)，发现新版本时弹出一个小窗口，不会打断输入。也可以随时在输入法菜单中选择「检查更新…」，或关闭「自动检查更新」。
 
-更新时会下载新版本、核对 SHA-256、替换应用并重新编译词库，你的配置与个人词库不受影响。新版本会在你下次打字时启动。
+更新时会下载新版本，核对 SHA-256 和发布签名，在后台编译好词库后再替换应用，期间可以照常打字；你的配置与个人词库不受影响。新版本会在你下次打字时启动。
 
 > 0.1.0 没有内置更新器，请用上面的一行命令重新安装一次，之后就能自动更新了。
 
@@ -254,11 +256,13 @@ System Settings → Keyboard → Text Input → Edit… → ＋ (bottom left) �
 | Esc | Cancel |
 | Click | Pick a candidate |
 
-The input menu also has **光效 Glow**, **上屏光点 Landing Light**, **彩蛋 Little Moments**, **小猫 Cat**, **语法模型 Grammar Model**, **智能纠错 Typo Correction**, **接字习惯 Word Habits**, **AI 辅助 AI Assist**, **AI 设置… AI Settings…**, **重新部署 Redeploy** (apply config changes), **打开配置目录 Open Config Folder**, **项目主页 Homepage** and **检查更新 Check for Updates**.
+The input menu keeps the everyday items (**光效 Glow**, **智能纠错 Typo Correction**, **AI 辅助 AI Assist**, **偏好设置… Preferences…**, **重新部署 Redeploy** and **检查更新… Check for Updates…**); everything else, appearance, input, AI and privacy (including the per-app exclusion list), lives in the tabbed **Preferences** window, in Chinese or English to match the system.
+
+Under Preferences → Input you can set the **candidates per page**, turn off **Chinese punctuation**, and pick **apps that start in English** (a terminal, say: new fields there begin in English). Moving into a field that isn't in the same mode as the last one flashes 中 / A at the caret. Preferences → Tips lists every key and what the marks on candidates mean. When a mistake in a config file makes deploying fail, Luma says so, and the menu shows Deploy Failed · Open Config Folder.
 
 ### Customize
 
-Config and your learned words live in `~/Library/Luma/`. For example, edit `default.custom.yaml` to change the page size:
+Config and your learned words live in `~/Library/Luma/`. The page size can be set in Preferences, or by hand in `default.custom.yaml`:
 
 ```yaml
 patch:
@@ -296,7 +300,7 @@ Turn it off any time with 智能纠错 (Typo Correction) in the input menu; it t
 
 The everyday mistakes aren't rare words, they're function words: 我们开个会**把** for 吧, 下周**在**讨论 for 再, 这个**家个**太贵了 for 价格. Luma deals with them in three ways:
 
-- **Grammar model**: the [Wanxiang grammar model](https://github.com/amzxyz/rime-wanxiang-data) (about 390 MB) tells Rime which words go together, so 开个会 is followed by 吧 and 价格 isn't split into 家个. It's too big for the download, so after installing, Luma fetches it once in the background, checks its SHA-256 and switches it on; the 语法模型 (Grammar Model) item in the input menu shows the progress. Typing works as before until then. Switching it off in the menu also deletes the file.
+- **Grammar model**: the [Wanxiang grammar model](https://github.com/amzxyz/rime-wanxiang-data) (about 390 MB) tells Rime which words go together, so 开个会 is followed by 吧 and 价格 isn't split into 家个. It's too big for the download, so after installing, Luma fetches it once in the background, checks its SHA-256 and switches it on; the 语法模型 (Grammar Model) item in the input menu shows the progress. On its own it downloads only over a network that isn't metered or in Low Data Mode, picks up where an interrupted download stopped, and waits a while before trying again after a failure; Download Now in Preferences starts it right away. Typing works as before until then. Switching it off in the menu also deletes the file.
 - **Chat phrases**: rime-ice's word frequencies come from written text, where phrases like 马上到 and 你别着急 are rare, so the abbreviation `msd` gave 陌生的 first. Luma raises a few hundred everyday phrases (`Support/rime/luma_chat.txt`); `mtj` now gives 明天见.
 - **Function-word rules**: 把 at the end of a clause becomes 吧, 以下 at the end becomes 一下, and 在 between 需要 / 能不能 / 下周 (and the like) and a verb becomes 再. The rules are narrow enough to be almost never wrong; the fixed sentence comes first and the original right after.
 
@@ -320,7 +324,7 @@ Rime remembers which word you usually mean by a reading. Luma adds what came jus
 
 For words a dictionary can't keep up with (new slang, technical terms, product names and people), Luma can ask a language model. After a pause of about 0.3 s in typing, it sends the pinyin being typed, the local candidates and the text before the caret to the model you chose. The model gives up to three readings, so a near-homophone never leaves you with only one. Requests run in the background and never hold up typing, and replies for pinyin you've since changed are dropped.
 
-**Candidates never jump.** When a reply arrives, nothing already on the bar moves: a reading already among the first three candidates just gains a ✦ where it stands, and the model's readings (up to three) join together at the right end of the bar, past a thin divider, always numbered **8, 9 and 0** (a page holds 7 candidates, so they never clash); Tab takes the first too. A pulsing ✦ holds that place while the model thinks. Once you move the highlight or turn the page, the candidates stay put.
+**Candidates never jump.** When a reply arrives, nothing already on the bar moves: a reading already among the first three candidates just gains a ✦ where it stands, and the model's readings (up to three) join together at the right end of the bar, past a thin divider, always numbered **8, 9 and 0** (a page holds 7 candidates, so they never clash; with another page size they take the digits left over); Tab takes the first too. A pulsing ✦ holds that place while the model thinks. Once you move the highlight or turn the page, the candidates stay put.
 
 **What comes first** is decided only by what's known the moment you press a key, in order: an AI candidate you picked for this pinyin before (when there's no text before the caret), your word habits, the model's first reading, if it was asked before with the same text before the caret, when Rime only assembled its own first choice from pieces (the way daishuyuzishi becomes 带属于姿势) or the model was sure of it from the text before, and otherwise Rime's own first choice. The first entry is highlighted, so Space takes it. So the first time 代数余子式 comes up you press 8; once you have, it comes first.
 
@@ -334,7 +338,7 @@ It's off by default. Choose AI 设置… (AI Settings…) in the input menu to s
 
 Once a day Luma quietly checks [GitHub Releases](https://github.com/fancyecho/LumsIME/releases). When there's a new version it shows a small window that doesn't interrupt your typing. You can also choose 检查更新… (Check for Updates…) from the input menu at any time, or turn off 自动检查更新 (Check Automatically).
 
-Updating downloads the new build, verifies its SHA-256, swaps the app and recompiles the dictionaries; your config and learned words are untouched. The new version starts the next time you type.
+Updating downloads the new build, verifies its SHA-256 and release signature, compiles its dictionaries on the side and then swaps the app, so you can keep typing throughout; your config and learned words are untouched. The new version starts the next time you type.
 
 > 0.1.0 has no built-in updater: reinstall once with the one-line command above, and later versions update themselves.
 
@@ -363,7 +367,7 @@ build/LumaIME.app/Contents/MacOS/LumaIME --playground   # a window you can type 
 build/LumaIME.app/Contents/MacOS/LumaIME --demo         # an automatic demo
 ```
 
-`scripts/make_icon.swift` draws the app and menu-bar icons; `scripts/package.sh` makes `dist/LumaIME.zip` for a release; `scripts/eval_typo.sh` measures typo correction (recall on generated typos, and what changes for correctly typed input); `scripts/eval_daily.sh` measures everyday sentences and abbreviations on `tests/daily` (`scripts/fetch_model.sh` downloads the grammar model for it first).
+`scripts/make_icon.swift` draws the app and menu-bar icons; `scripts/package.sh` makes `dist/LumaIME.zip` and its signature `LumaIME.zip.sig` for a release (`scripts/sign_release.swift`, with the key at `~/.config/luma/release-signing.key`); `scripts/eval_typo.sh` measures typo correction (recall on generated typos, and what changes for correctly typed input); `scripts/eval_daily.sh` measures everyday sentences and abbreviations on `tests/daily` (`scripts/fetch_model.sh` downloads the grammar model for it first).
 
 | Path | Purpose |
 |---|---|

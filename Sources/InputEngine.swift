@@ -28,6 +28,9 @@ final class InputEngine {
     private var hasMarked = false
     private var lastAscii: Bool?
     private var resetObserver: NSObjectProtocol?
+    private var settingsObserver: NSObjectProtocol?
+    /// Settings the session carries changed since they were last applied.
+    private var optionsStale = true
     private var lastDeployingNotice = Date.distantPast
 
     /// Luma's own record of the text before the caret, for apps that don't share theirs.
@@ -41,10 +44,17 @@ final class InputEngine {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.handleRimeReset() }
         }
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: LumaSettings.didChangeNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.optionsStale = true }
+        }
     }
 
     deinit {
-        if let resetObserver { NotificationCenter.default.removeObserver(resetObserver) }
+        for observer in [resetObserver, settingsObserver].compactMap({ $0 }) {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     private func handleRimeReset() {
@@ -68,10 +78,11 @@ final class InputEngine {
         if session != 0 { Rime.shared.destroy(session) }
         session = 0
         assistTask?.cancel()
-        if let resetObserver {
-            NotificationCenter.default.removeObserver(resetObserver)
-            self.resetObserver = nil
+        for observer in [resetObserver, settingsObserver].compactMap({ $0 }) {
+            NotificationCenter.default.removeObserver(observer)
         }
+        resetObserver = nil
+        settingsObserver = nil
     }
 
     private func ensureSession() -> Bool {
@@ -79,30 +90,49 @@ final class InputEngine {
         if !Rime.shared.exists(session) {
             session = Rime.shared.createSession()
             applyOptions()
+            // Apps the user wants in English start there; Shift still switches as usual.
+            if let app = clientBundleID, LumaSettings.englishApps.contains(app) {
+                Rime.shared.setOption(session, "ascii_mode", true)
+            }
         }
         return session != 0
     }
 
-    private var typoCorrection: Bool?
-    private var emoji: Bool?
-    private var horizontal: Bool?
-
+    /// Hands the session the settings it carries.
     func applyOptions() {
         guard Rime.shared.exists(session) else { return }
-        let on = LumaSettings.typoCorrection
-        Rime.shared.setOption(session, "luma_typo_off", !on)
-        typoCorrection = on
-        let emojiOn = LumaSettings.emoji
-        Rime.shared.setOption(session, "emoji", emojiOn)
-        emoji = emojiOn
+        Rime.shared.setOption(session, "luma_typo_off", !LumaSettings.typoCorrection)
+        Rime.shared.setOption(session, "emoji", LumaSettings.emoji)
+        Rime.shared.setOption(session, "ascii_punct", !LumaSettings.chinesePunctuation)
         let isHorizontal = LumaSettings.layout == .horizontal
         Rime.shared.setOption(session, "_horizontal", isHorizontal)
         Rime.shared.setOption(session, "_linear", isHorizontal)
-        horizontal = isHorizontal
+        optionsStale = false
     }
 
+    /// A text field came into focus. If its mode (中 or A) isn't the one last on screen, say so at
+    /// the caret, so typing never starts in the wrong one unawares.
+    func activated() {
+        guard ensureSession() else { return }
+        let ascii = Rime.shared.state(session).isAscii
+        lastAscii = ascii
+        guard LumaSettings.showModeOnFocus, let sink else { return }
+        CandidatePanel.shared.focused(chinese: !ascii, for: self) { [weak sink] in sink?.caretRect() ?? .zero }
+    }
+
+    /// What Luma's own record says comes before the caret (for tests).
+    var typingContext: String { context.current }
+
     func handle(_ event: NSEvent) -> Bool {
-        if Rime.shared.isDeploying {
+        // A click in the text may put the caret anywhere: what was before it is no longer known.
+        // The click itself belongs to the app.
+        if event.type == .leftMouseDown {
+            context.reset()
+            return false
+        }
+        // While the dictionaries are being built, or the engine is down, keys go to the app as
+        // they are: say why there are no candidates rather than type letters silently.
+        if !Rime.shared.isReady {
             if event.type == .keyDown,
                let ch = event.characters, ch.count == 1, ch.first!.isASCII, ch.first!.isLetter,
                event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
@@ -114,11 +144,7 @@ final class InputEngine {
             return false
         }
         guard ensureSession() else { return false }
-        // Toggled from the menu or Preferences window.
-        if typoCorrection != LumaSettings.typoCorrection || emoji != LumaSettings.emoji
-            || horizontal != (LumaSettings.layout == .horizontal) {
-            applyOptions()
-        }
+        if optionsStale { applyOptions() }  // toggled from the menu or Preferences window
         switch event.type {
         case .keyDown: return keyDown(event)
         case .flagsChanged: flagsChanged(event); return false
@@ -131,7 +157,8 @@ final class InputEngine {
 
     private func keyDown(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let composing = Rime.shared.state(session).isComposing
+        let before = Rime.shared.state(session)
+        let composing = before.isComposing
         // Shift + letter with nothing being composed types the capital straight into the text,
         // like any keyboard. (rime-ice would otherwise open an English word menu for it.) While
         // composing, Rime keeps it so mixed input like "wo" + "I" still works.
@@ -143,37 +170,35 @@ final class InputEngine {
         }
         // Option + key types the layout's symbol (Option+[ “, Option+Shift+[ ”, Option+3 £ …);
         // that belongs to the app. Commit what's being composed first, as punctuation does,
-        // so the symbol lands after it instead of replacing the pinyin.
-        if flags.contains(.option), flags.isDisjoint(with: [.command, .control]),
-           let ch = event.characters, !ch.isEmpty, ch.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7f }) {
-            if composing {
-                Rime.shared.commitComposition(session)
-                refresh()
+        // so the symbol lands after it instead of replacing the pinyin. Option + an arrow, Home,
+        // End or the like moves the caret by words or lines: the same goes for it, except that
+        // what came before the caret is no longer known.
+        if flags.contains(.option), flags.isDisjoint(with: [.command, .control]), let ch = event.characters {
+            let moves = ch.unicodeScalars.first.map(KeyMap.isFunctionKey) ?? false
+            if moves || KeyMap.isText(ch) {
+                if composing {
+                    Rime.shared.commitComposition(session)
+                    refresh()
+                }
+                if moves { context.reset() } else { context.append(ch) }
+                return false
             }
-            context.append(ch)
-            return false
         }
         guard let sym = KeyMap.keysym(for: event) else { return false }
         if composing && (0xff51...0xff54).contains(sym) { highlightTouched = true }  // ←↑→↓
         // Which panel entry a commit from this key comes from, for its light to fly from (Space
         // and the rest take the highlighted one).
         if composing && flags.isDisjoint(with: [.command, .control, .option]) {
-            if (0x30...0x39).contains(sym) {
-                let key = String(UnicodeScalar(UInt8(sym)))
-                if let laneIdx = currentLaneKeys.firstIndex(of: key) {
-                    pick = laneStart + laneIdx
-                } else if let candIdx = Self.candidateIndex(forDigit: key, pageSize: currentPageSize) {
-                    pick = candIdx
-                } else {
-                    pick = nil
-                }
-            } else if sym == 0xff09 {
+            if sym == 0xff09 {
                 pick = laneStart
+            } else if let key = Self.character(sym) {
+                pick = CandidateArrangement.entry(forKey: key, selectKeys: before.selectKeys, laneKeys: currentLaneKeys,
+                                                  laneStart: laneStart, count: entries.count)
             } else {
                 pick = nil
             }
         }
-        if flags.isDisjoint(with: [.command, .control, .option]), let handled = routeAroundArrangement(sym) {
+        if flags.isDisjoint(with: [.command, .control, .option]), let handled = routeAroundArrangement(sym, before) {
             return handled
         }
         let handled = Rime.shared.processKey(session, sym, KeyMap.mask(flags))
@@ -187,14 +212,13 @@ final class InputEngine {
     private func followPassthrough(_ event: NSEvent, _ sym: Int32, _ flags: NSEvent.ModifierFlags) {
         guard flags.isDisjoint(with: [.command, .control]) else { return context.reset() }  // a shortcut can change anything
         switch sym {
-        case 0xff08: context.deleteBackward()  // BackSpace
+        case 0xff08:  // BackSpace; with Option it takes a whole word
+            if flags.contains(.option) { context.reset() } else { context.deleteBackward() }
         case 0xff0d, 0xff8d: context.append("\n")  // Return, Enter
         case 0xff09, 0xff50...0xff57, 0xffff: context.reset()  // Tab, Home, arrows, Page Up/Down, End, Delete
         case 0xff1b: break  // Escape
         default:
-            if let ch = event.characters, !ch.isEmpty, ch.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7f }) {
-                context.append(ch)
-            }
+            if let ch = event.characters, KeyMap.isText(ch) { context.append(ch) }
         }
     }
 
@@ -244,10 +268,10 @@ final class InputEngine {
     private func choose(_ index: Int) {
         pick = index
         guard entries.indices.contains(index) else { return select(index) }
+        let st = Rime.shared.state(session)
         switch entries[index] {
         case .ai(let k):
             // A word Rime also has goes through Rime, so its dictionary learns it.
-            let st = Rime.shared.state(session)
             if let text = suggestions?.texts[safe: k], let i = st.candidates.firstIndex(where: { $0.text == text }) {
                 noteChoice(text)
                 select(i)
@@ -255,7 +279,7 @@ final class InputEngine {
                 commitSuggestion(k)
             }
         case .rime(let i):
-            noteChoice(Rime.shared.state(session).candidates[safe: i]?.text)
+            noteChoice(st.candidates[safe: i]?.text)
             select(i)
         }
     }
@@ -291,7 +315,10 @@ final class InputEngine {
         let st = Rime.shared.state(session)
         if st.isComposing {
             // Read before the marked text goes in, so the caret is still where the input began.
-            if compositionContext == nil { compositionContext = sink.textBeforeCaret(TypingContext.limit) ?? context.current }
+            if compositionContext == nil {
+                compositionContext = sink.textBeforeCaret(TypingContext.limit) ?? context.current
+                if !st.isAscii, !AISettings.isExcluded(clientBundleID) { AIAssist.shared.warmUp() }
+            }
             let (text, caret) = Syllables.respace(st.preedit, caret: st.caret)
             sink.setMarked(NSAttributedString(string: text, attributes: sink.markedAttributes()), caret: caret)
             hasMarked = true
@@ -331,9 +358,7 @@ final class InputEngine {
 
     // MARK: - Arranging the page
 
-    /// What the panel shows, in order: Rime's candidates by their index on its page, and AI
-    /// suggestions Rime doesn't have by their index among the suggestions.
-    private enum Entry: Equatable { case rime(Int), ai(Int) }
+    private typealias Entry = CandidateArrangement.Entry
 
     /// Everything on the panel, in order: the candidates, then the AI lane at the end of the bar.
     private var entries: [Entry] = []
@@ -341,7 +366,7 @@ final class InputEngine {
     private var laneStart = 0
     /// Active page size reported by Rime (respects user's `menu/page_size`).
     private var currentPageSize = 7
-    /// Dedicated shortcut digits for the AI lane (computed from `currentPageSize` so they never clash).
+    /// The keys that take the AI lane's words: digits the select keys leave free.
     private var currentLaneKeys: [String] = ["8", "9", "0"]
     /// The panel's order differs from Rime's, or holds suggestions: keys go by the panel.
     private var arranged = false
@@ -363,7 +388,7 @@ final class InputEngine {
             return
         }
         currentPageSize = max(1, st.pageSize)
-        currentLaneKeys = Self.laneKeys(for: currentPageSize)
+        currentLaneKeys = CandidateArrangement.laneKeys(selectKeys: st.selectKeys, pageSize: currentPageSize)
 
         // By the keys typed: the preedit changes as the highlight moves onto a correction.
         if st.input + "#\(st.pageNo)" != arrangedFor {
@@ -392,6 +417,7 @@ final class InputEngine {
         }
         if let k = aiHighlight, !entries.contains(.ai(k)) { aiHighlight = nil }
 
+        let pageLabels = st.candidates.map(\.label)
         let laneTexts = Set(lane.compactMap { if case .ai(let k) = $0 { suggestions?.texts[safe: k] } else { nil } })
         var page = st
         page.candidates = entries.enumerated().map { n, entry in
@@ -402,15 +428,7 @@ final class InputEngine {
             }
             // The ✦ goes on a reading once: in the lane if it's there, else where it stands.
             if n < laneStart, suggestions?.texts.contains(item.text) == true, !laneTexts.contains(item.text) { item.ai = true }
-            let label: String
-            if n >= laneStart {
-                let offset = n - laneStart
-                label = currentLaneKeys[safe: offset] ?? (offset == 0 ? "⇥" : "")
-            } else if arranged {
-                label = String((n + 1) % 10)
-            } else {
-                label = item.label
-            }
+            let label = CandidateArrangement.label(at: n, laneStart: laneStart, laneKeys: currentLaneKeys, pageLabels: pageLabels)
             return RimeCandidateItem(text: item.text, comment: item.comment, label: label,
                                      corrected: item.corrected, ai: item.ai, composed: item.composed)
         }
@@ -422,83 +440,27 @@ final class InputEngine {
                    onPage: { [weak self] delta in self?.turnPage(delta) })
     }
 
-    /// Lays out the first page so that nothing the user has seen moves. Only what is known the
-    /// moment a key is pressed may reorder the candidates, and then only by lifting one word to
-    /// the front, the one Space will take:
-    ///   1. an AI suggestion the user picked before for this pinyin;
-    ///   2. a word the user usually picks after the text before the caret;
-    ///   3. the model's first reading, already at hand (asked before with the same text before
-    ///      the caret), when Rime only assembled its first choice from pieces or the model was
-    ///      sure of it from the text before;
-    ///   4. otherwise Rime's own first choice.
-    /// Everything else stays in Rime's order. The model's other readings, and every reading that
-    /// arrives while the candidates are up, go to the lane at the end of the bar, where they push
-    /// nothing aside; a reading Rime already has just gains its ✦ where it stands.
+    /// The panel's order for this page (see CandidateArrangement.arrange).
     private func arrange(_ st: RimeState) -> (list: [Entry], lane: [Entry]) {
-        let order = st.candidates.indices.map(Entry.rime)
-        guard st.pageNo == 0, st.caret >= st.preedit.utf16.count else { return (order, []) }
-        let texts = st.candidates.map(\.text)
-
-        let readings: [Entry] = suggestions?.texts.enumerated().map { k, text in
-            texts.firstIndex(of: text).map(Entry.rime) ?? .ai(k)
-        } ?? []
-        let habit = LumaSettings.learnHabits ? compositionContext.flatMap { HabitMemory.shared.pick(texts, after: $0) } : nil
-
-        var leader = Entry.rime(0)
-        if let s = suggestions, s.atHand, let first = readings.first {
-            if s.remembered {
-                leader = first
-            } else if habit == nil, first != .rime(0), st.candidates[0].composed || (s.sure && s.withContext) {
-                leader = first
-            }
-        }
-        if let habit, leader == .rime(0), suggestions?.remembered != true { leader = .rime(habit) }
-
-        let list = Array(([leader] + order.filter { $0 != leader }).prefix(currentPageSize))
-        // Every reading the model gave shows together in the lane, except those already in plain
-        // sight among the first few candidates, which just wear their ✦.
-        let lane = readings.enumerated().compactMap { k, entry -> Entry? in
-            guard entry != leader else { return nil }
-            if let at = list.firstIndex(of: entry), at < Self.inSight { return nil }
-            return .ai(k)
-        }
-        return (list, Array(lane.prefix(Self.maxLaneItems)))
+        let page = CandidateArrangement.Page(texts: st.candidates.map(\.text), firstComposed: st.candidates.first?.composed ?? false,
+                                             pageNo: st.pageNo, caretAtEnd: st.caret >= st.preedit.utf16.count,
+                                             pageSize: currentPageSize)
+        let weighsHabits = LumaSettings.learnHabits && page.pageNo == 0 && page.caretAtEnd
+        let habit = weighsHabits ? compositionContext.flatMap { HabitMemory.shared.pick(page.texts, after: $0) } : nil
+        return CandidateArrangement.arrange(page, suggestions: suggestions, habit: habit)
     }
 
-    private static let inSight = 3
-    private static let maxLaneItems = 3
-    private static let allDigits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
-
-    private static func laneKeys(for pageSize: Int) -> [String] {
-        guard pageSize < allDigits.count else { return [] }
-        return Array(allDigits[pageSize...].prefix(maxLaneItems))
+    /// The character a printable keysym types.
+    private static func character(_ sym: Int32) -> String? {
+        (0x21...0x7e).contains(sym) ? String(UnicodeScalar(UInt8(sym))) : nil
     }
 
-    private static func candidateIndex(forDigit key: String, pageSize: Int) -> Int? {
-        guard let idx = allDigits.firstIndex(of: key), idx < pageSize else { return nil }
-        return idx
-    }
-
-    /// While the page is arranged differently from Rime's, digits pick by the panel's
+    /// While the page is arranged differently from Rime's, select keys pick by the panel's
     /// numbering, Space takes what the panel highlights, and ←/→ walk the panel's order.
     /// Returns nil for keys Rime should handle as usual.
-    private func routeAroundArrangement(_ sym: Int32) -> Bool? {
+    private func routeAroundArrangement(_ sym: Int32, _ st: RimeState) -> Bool? {
         guard arranged else { return nil }
-        let st = Rime.shared.state(session)
         switch sym {
-        case 0x30...0x39:  // candidate digits & AI lane digits
-            let key = String(UnicodeScalar(UInt8(sym)))
-            if let laneOffset = currentLaneKeys.firstIndex(of: key) {
-                let index = laneStart + laneOffset
-                guard index < entries.count else { return nil }
-                choose(index)
-                return true
-            }
-            guard let index = Self.candidateIndex(forDigit: key, pageSize: currentPageSize), index < laneStart else {
-                return nil
-            }
-            choose(index)
-            return true
         case 0xff09:  // Tab: the lane's first word
             guard entries.count > laneStart else { return nil }
             choose(laneStart)
@@ -531,30 +493,19 @@ final class InputEngine {
             }
             showPanel(Rime.shared.state(session))
             return true
-        default:
-            return nil
+        default:  // a select key or lane key
+            guard let key = Self.character(sym),
+                  let index = CandidateArrangement.entry(forKey: key, selectKeys: st.selectKeys, laneKeys: currentLaneKeys,
+                                                         laneStart: laneStart, count: entries.count) else { return nil }
+            choose(index)
+            return true
         }
     }
 
     // MARK: - AI assist
 
-    /// The model's readings of the pinyin being typed, or a reading the user picked before.
-    private struct Suggestions {
-        let pinyin: String
-        let texts: [String]
-        /// Known the moment the key was pressed (remembered, or asked before), not arriving while
-        /// the candidates are up, so it may decide which word leads.
-        let atHand: Bool
-        /// Picked before for this pinyin, so it leads, without asking the model.
-        let remembered: Bool
-        /// The model was sure of its first reading.
-        let sure: Bool
-        /// The model saw the text before the caret.
-        let withContext: Bool
-    }
-
     private var assistPinyin: String?
-    private var suggestions: Suggestions?
+    private var suggestions: AISuggestions?
     private var assistPending = false
     private var assistTask: Task<Void, Never>?
 
@@ -595,7 +546,7 @@ final class InputEngine {
         let context = assistContext
         let remembered = pinyin.count >= 4 ? AIMemory.shared.lookup(pinyin) : nil
         if let remembered, context == nil {
-            suggestions = Suggestions(pinyin: pinyin, texts: [remembered], atHand: true, remembered: true, sure: true, withContext: false)
+            suggestions = AISuggestions(pinyin: pinyin, texts: [remembered], atHand: true, remembered: true, sure: true, withContext: false)
             return
         }
         if let answer = AIAssist.shared.cached(pinyin, context: context) {
@@ -618,7 +569,7 @@ final class InputEngine {
 
     private func take(_ answer: AIAnswer, for pinyin: String, atHand: Bool) {
         guard !answer.texts.isEmpty else { return }
-        suggestions = Suggestions(pinyin: pinyin, texts: answer.texts, atHand: atHand, remembered: false,
+        suggestions = AISuggestions(pinyin: pinyin, texts: answer.texts, atHand: atHand, remembered: false,
                                   sure: answer.sure, withContext: answer.context != nil)
     }
 

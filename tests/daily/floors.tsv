@@ -1,0 +1,14 @@
+# Top-1 floors for scripts/eval_daily.sh, in percent: scripts/test.sh fails when a group drops
+# below its floor. Set about 3 points under what was measured, with the grammar model linked
+# (vendor/models, as locally) and without it (as in CI). Raise them when the numbers improve.
+# The abbreviation groups other than abbrev-chat are too small (5–11 lines) to hold to a floor.
+# group	with-model	without-model
+abbrev-chat	62	62
+chat-dev	96	92
+chat-test	95	95
+fresh-dev	81	75
+fresh-test	85	85
+keep-dev	90	77
+keep-test	83	83
+work-dev	91	86
+work-test	95	88

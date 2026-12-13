@@ -25,8 +25,20 @@ struct RimeState: Equatable {
     var pageSize = 7
     var isLastPage = true
     var isAscii = false
+    /// The keys that pick each position on the page (the schema's select keys, else digits).
+    var selectKeys = CandidateArrangement.digits
 
     var isComposing: Bool { !preedit.isEmpty }
+}
+
+/// librime reports deployment from its maintenance thread: "deploy" with "start", then "success"
+/// or "failure" (a config file it couldn't read, a dictionary it couldn't build).
+private func onRimeNotification(_ context: UnsafeMutableRawPointer?, _ session: RimeSessionId,
+                                _ type: UnsafePointer<CChar>?, _ value: UnsafePointer<CChar>?) {
+    guard let type, let value, String(cString: type) == "deploy" else { return }
+    let outcome = String(cString: value)
+    guard outcome == "success" || outcome == "failure" else { return }
+    Rime.shared.deployFinished(succeeded: outcome == "success")
 }
 
 /// Thread-safe Swift wrapper over librime's C function table with explicit lifecycle guards.
@@ -35,8 +47,12 @@ final class Rime {
 
     /// Posted synchronously on the main thread right before `finalize()` tears down sessions.
     static let willResetNotification = Notification.Name("LumaRimeWillReset")
-    /// Posted on the main thread after `redeploy()` / `start()` finishes maintenance.
+    /// Posted on the main thread after `redeploy()` / `start()` finishes maintenance, with
+    /// `succeeded` (Bool) in its userInfo.
     static let didDeployNotification = Notification.Name("LumaRimeDidDeploy")
+
+    /// Whether the last deployment went through; nil until one has finished. Main thread only.
+    private(set) var lastDeploySucceeded: Bool?
 
     enum Lifecycle: Equatable {
         case idle, running, shuttingDown
@@ -78,6 +94,7 @@ final class Rime {
             traits.min_log_level = 1
             traits.log_dir = logToStderr ? cString("") : nil
             api.setup(&traits)
+            api.set_notification_handler(onRimeNotification, nil)
         }
     }
 
@@ -88,11 +105,7 @@ final class Rime {
             api.initialize(&traits)
             lifecycle = .running
             let started = api.start_maintenance(fullCheck ? 1 : 0) != 0
-            if started && wait {
-                api.join_maintenance_thread()
-            } else if started {
-                watchDeployment()
-            }
+            if started && wait { api.join_maintenance_thread() }  // otherwise onRimeNotification reports the end
         }
     }
 
@@ -124,11 +137,8 @@ final class Rime {
             }
             api.initialize(&traits)
             lifecycle = .running
-            if api.start_maintenance(1) != 0 {
-                watchDeployment()
-            } else {
-                notifyDidDeploy()
-            }
+            // A full check always has work to do: refusing to start means it failed at once.
+            if api.start_maintenance(1) == 0 { deployFinished(succeeded: false) }
         }
     }
 
@@ -142,19 +152,10 @@ final class Rime {
         }
     }
 
-    private func notifyDidDeploy() {
+    fileprivate func deployFinished(succeeded: Bool) {
         DispatchQueue.main.async {
-            NotificationCenter.default.post(name: Self.didDeployNotification, object: self)
-        }
-    }
-
-    private func watchDeployment() {
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            guard let self else { return }
-            while self.isDeploying {
-                Thread.sleep(forTimeInterval: 0.25)
-            }
-            self.notifyDidDeploy()
+            self.lastDeploySucceeded = succeeded
+            NotificationCenter.default.post(name: Self.didDeployNotification, object: self, userInfo: ["succeeded": succeeded])
         }
     }
 
@@ -262,6 +263,7 @@ final class Rime {
                 st.isLastPage = menu.is_last_page != 0
                 st.highlighted = Int(menu.highlighted_candidate_index)
                 let selectKeys = menu.select_keys.map { Array(String(cString: $0)) }
+                if let selectKeys, !selectKeys.isEmpty { st.selectKeys = selectKeys.map(String.init) }
                 for i in 0..<Int(menu.num_candidates) {
                     let c = menu.candidates[i]
                     let label: String
@@ -296,6 +298,36 @@ final class Rime {
         }
     }
 
+    // MARK: Config
+
+    /// Sets `key` in the user's `<config>.custom.yaml` patch through Rime's own levers, keeping the
+    /// file's other patches. Takes effect at the next deploy.
+    @discardableResult
+    func customize(_ config: String, _ key: String, int value: Int) -> Bool {
+        lock.withLock {
+            guard let module = api.find_module("levers"), let getAPI = module.pointee.get_api,
+                  let raw = getAPI() else { return false }
+            let levers = UnsafeRawPointer(raw).assumingMemoryBound(to: RimeLeversApi.self).pointee
+            guard let settings = levers.custom_settings_init(config, "Luma") else { return false }
+            defer { levers.custom_settings_destroy(settings) }
+            _ = levers.load_settings(settings)
+            guard levers.customize_int(settings, key, Int32(value)) != 0 else { return false }
+            return levers.save_settings(settings) != 0
+        }
+    }
+
+    /// An integer from a schema as the last deploy compiled it, e.g. its `menu/page_size`.
+    func schemaInt(_ schema: String, _ key: String) -> Int? {
+        lock.withLock {
+            guard lifecycle == .running else { return nil }
+            var config = RimeConfig()
+            guard api.schema_open(schema, &config) != 0 else { return nil }
+            defer { _ = api.config_close(&config) }
+            var value: Int32 = 0
+            return api.config_get_int(&config, key, &value) != 0 ? Int(value) : nil
+        }
+    }
+
     // MARK: Helpers
 
     private func cString(_ s: String) -> UnsafePointer<CChar> {
@@ -321,7 +353,8 @@ enum LumaPaths {
         Bundle.main.sharedSupportPath ?? (Bundle.main.bundlePath + "/Contents/SharedSupport")
     }
 
-    static var user: String {
+    /// The user folder, set up (with a starter default.custom.yaml) the first time it's asked for.
+    static let user: String = {
         // LUMA_USER_DIR lets tests deploy into a scratch folder instead of the real one.
         let dir = ProcessInfo.processInfo.environment["LUMA_USER_DIR"] ?? (NSHomeDirectory() + "/Library/Luma")
         let fm = FileManager.default
@@ -339,7 +372,7 @@ enum LumaPaths {
             try? yaml.write(toFile: custom, atomically: true, encoding: .utf8)
         }
         return dir
-    }
+    }()
 
     /// Atomically writes `data` to `url` with owner-only (`0o600`) permissions so keys and
     /// typing records are never partially written or readable by other local accounts.

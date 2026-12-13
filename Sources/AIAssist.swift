@@ -283,11 +283,23 @@ final class AIAssist {
 
     private var answers: [String: AIAnswer] = [:]
     private var order: [String] = []
+    private var lastContact = Date.distantPast
+
+    /// Opens the connection to the model's server as typing begins, so the first question doesn't
+    /// also pay for the handshake. An empty HEAD: nothing typed is sent, and no key.
+    func warmUp() {
+        guard Date().timeIntervalSince(lastContact) > 60, let config = AISettings.config else { return }
+        lastContact = Date()
+        var request = URLRequest(url: config.endpoint, timeoutInterval: 5)
+        request.httpMethod = "HEAD"
+        URLSession.shared.dataTask(with: request).resume()
+    }
 
     func cached(_ pinyin: String, context: String?) -> AIAnswer? { answers[Self.key(pinyin, context)] }
 
     func suggest(_ pinyin: String, hints: [String], picked: String?, context: String?) async throws -> AIAnswer {
         guard let config = AISettings.config else { throw AIError.notConfigured }
+        lastContact = Date()
         let answer = try await AIClient.complete(pinyin: pinyin, hints: hints, picked: picked, context: context, config: config)
         let key = Self.key(pinyin, context)
         answers[key] = answer

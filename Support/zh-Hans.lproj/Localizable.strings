@@ -15,6 +15,8 @@
 "menu.grammar_downloading" = "语法模型 · 下载中 %d%%";
 "menu.grammar_verifying" = "语法模型 · 校验中";
 "menu.grammar_failed" = "语法模型 · 下载失败，点击重试";
+"menu.grammar_waiting" = "语法模型 · 等待非计费网络";
+"menu.grammar_mismatch" = "语法模型 · 文件与预期不符，点击重试";
 
 "status.deploying" = "正在准备词库…";
 "toast.chinese" = "中文";
@@ -41,12 +43,15 @@
 
 "prefs.section.smart" = "组句与纠错";
 "prefs.grammar" = "万象语法模型";
-"prefs.grammar.desc" = "约 390 MB，后台下载并校验 SHA-256，显著提升长句与虚词准确度；关闭时自动删除。";
+"prefs.grammar.desc" = "约 390 MB，在非计费网络下后台下载并校验 SHA-256，显著提升长句与虚词准确度；关闭时自动删除。";
 "prefs.grammar.ready" = "已启用";
 "prefs.grammar.absent" = "未下载";
 "prefs.grammar.downloading" = "下载中 %d%%";
 "prefs.grammar.verifying" = "校验中…";
 "prefs.grammar.failed" = "下载失败";
+"prefs.grammar.waiting" = "等待非计费网络";
+"prefs.grammar.mismatch" = "文件与预期不符";
+"prefs.grammar.download_now" = "立即下载";
 "prefs.grammar.retry" = "重试";
 "prefs.typo" = "智能纠错";
 "prefs.typo.desc" = "自动识别字母颠倒、相邻键误触、重复按键、漏字母、平翘舌与前后鼻音。";
@@ -112,7 +117,7 @@
 "updater.btn.skip" = "跳过此版本";
 "updater.uptodate.title" = "已是最新版本";
 "updater.installing.title" = "正在更新到 %@…";
-"updater.installing.body" = "正在下载、校验并编译词库，大约需要半分钟。";
+"updater.installing.body" = "正在下载、校验并编译词库，大约需要半分钟，期间可以照常打字。";
 "updater.btn.hide" = "后台进行";
 "updater.done.title" = "已更新到 %@";
 "updater.done.body" = "新版本会在你下次打字时自动启动。";
@@ -121,3 +126,43 @@
 "updater.btn.open_releases" = "打开下载页";
 "updater.btn.close" = "关闭";
 "updater.btn.ok" = "好";
+
+/* 0.9: deploy notice, input options, tips */
+"deploy.failed.title" = "词库部署失败";
+"deploy.failed.body" = "多半是配置文件里有格式错误。在改好之前，Luma 会继续用上一次部署好的词库。改好后在输入法菜单里选「重新部署」。";
+"menu.deploy_failed" = "部署失败 · 打开配置目录";
+"prefs.redeploy.failed" = "上次部署失败，请检查配置文件";
+"prefs.section.candidates" = "候选与标点";
+"prefs.page_size" = "每页候选数";
+"prefs.page_size.desc" = "AI 候选用剩下的数字键（每页 7 个时是 8、9、0）。修改后会自动重新部署。";
+"prefs.chinese_punct" = "中文标点";
+"prefs.chinese_punct.desc" = "关闭后，中文状态下也输入英文标点。";
+"prefs.section.mode" = "中 / 英";
+"prefs.mode_on_focus" = "切换输入框时提示中 / 英";
+"prefs.mode_on_focus.desc" = "进入的输入框和上一个不是同一种状态时，在光标处闪一下「中 / A」。";
+"prefs.english_apps" = "在这些应用中默认英文";
+"prefs.english_apps.desc" = "这些应用里新的输入框从英文开始，按 Shift 照常切换。适合终端和代码编辑器。";
+"prefs.apps.empty" = "（无）";
+"prefs.tab.tips" = "技巧";
+"tips.section.keys" = "按键";
+"tips.key.space" = "空格";
+"tips.shift" = "中 / 英切换；正在输入的拼音直接作为英文上屏";
+"tips.commit" = "上屏选中的候选 / 对应编号的候选";
+"tips.move" = "移动选中项（竖排时用 ↑ ↓）";
+"tips.page" = "翻页，也可以用 Page Up / Page Down 或点翻页箭头";
+"tips.ai" = "选 AI 候选：候选条最右端、竖线后面的那几个";
+"tips.return" = "把打出的字母原样上屏";
+"tips.escape" = "取消输入";
+"tips.option" = "输入键盘布局里的符号，比如 ⌥[ 是 “";
+"tips.capital" = "没在输入拼音时，直接打出大写字母";
+"tips.section.marks" = "候选上的标记";
+"tips.mark.lead" = "第一个词大一号：按空格上屏的就是它";
+"tips.mark.ai" = "AI 推测的读法";
+"tips.mark.typo" = "纠正了手误的候选；开着拼音行时，改过的音节显示为强调色";
+"tips.section.learning" = "它会记住";
+"tips.learning" = "同一个读音你常选哪个词、某个词后面常接哪个词、选过的 AI 候选，都记在本机，下次直接排在前面。可以在「输入」和「AI 辅助」里清除。";
+"updater.btn.retry" = "重试";
+"updater.step.download" = "正在下载… %d%%";
+"updater.step.verify" = "正在校验签名…";
+"updater.step.build" = "正在编译词库…";
+"updater.step.install" = "正在安装…";

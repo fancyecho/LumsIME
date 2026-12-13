@@ -1,0 +1,2 @@
+nihao    text=[] marked=[ni hao] menu=[">你好", "拟好", "你", "尼", "泥"]
+space    text=[你好] marked=[] menu=[">你好", "拟好", "你", "尼", "泥"]

@@ -51,7 +51,7 @@ if flag("--update") {
             let release = try await Updater.fetchLatest()
             print("current \(Updater.currentVersion), latest \(release.version)")
             if Updater.isVersion(release.version, newerThan: Updater.currentVersion) || flag("--force") {
-                try await Updater.install(release) { print($0) }
+                try await Updater.install(release, log: { print($0) })
                 print("updated to \(release.version)")
             } else {
                 print("up to date")
@@ -65,7 +65,40 @@ if flag("--update") {
     RunLoop.main.run()
 }
 
+if let path = LumaSettings.argument("--install-archive") {
+    // Installs a release archive from disk the way an update does, for testing the installer.
+    do {
+        try Updater.installLocal(URL(fileURLWithPath: path)) { print($0) }
+        print("installed")
+        exit(0)
+    } catch {
+        print("install failed: \(error.localizedDescription)")
+        exit(1)
+    }
+}
+
 let app = NSApplication.shared
+
+if let tab = LumaSettings.argument("--preview-prefs") {
+    // Opens Preferences on a tab (appearance, input, ai, tips, updates); with --snapshot <png>,
+    // draws the window to a file and quits, to check how it looks.
+    LumaPaths.bootRime(logToStderr: false)
+    Rime.shared.start(fullCheck: false, wait: true)
+    app.setActivationPolicy(.accessory)
+    if LumaSettings.argument("--appearance") == "dark" { app.appearance = NSAppearance(named: .darkAqua) }
+    MainActor.assumeIsolated { PreferencesWindow.shared.preview(tab: tab, snapshot: LumaSettings.argument("--snapshot")) }
+    app.run()
+}
+
+if let which = LumaSettings.argument("--preview-update") {
+    // Shows an update prompt (offer, installing or failed) for the latest release, to see how it
+    // looks. Nothing is installed unless "Update Now" is chosen.
+    LumaPaths.bootRime(logToStderr: false)
+    app.setActivationPolicy(.accessory)
+    if LumaSettings.argument("--appearance") == "dark" { app.appearance = NSAppearance(named: .darkAqua) }
+    Task { @MainActor in await Updater.shared.preview(which) }
+    app.run()
+}
 
 if flag("--playground") || flag("--demo") || flag("--still") {
     LumaPaths.bootRime(logToStderr: true)
@@ -89,6 +122,7 @@ if flag("--playground") || flag("--demo") || flag("--still") {
     MainActor.assumeIsolated {
         Updater.shared.scheduleAutomaticCheck()
         GrammarModel.shared.scheduleDownload()
+        DeployNotice.shared.start()
     }
     // An input method must answer every keystroke at once. As a windowless background app it would
     // otherwise be napped and throttled, and the panel could come up without being drawn.

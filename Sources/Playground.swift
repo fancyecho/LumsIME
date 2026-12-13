@@ -120,6 +120,11 @@ final class Playground: NSObject, NSApplicationDelegate {
             let f = window.frame
             let top = (NSScreen.screens.first?.frame.height ?? 0) - f.maxY
             FileHandle.standardError.write("CAPTURE \(Int(f.minX)),\(Int(top)),\(Int(f.width)),\(Int(f.height))\n".data(using: .utf8)!)
+            if ProcessInfo.processInfo.environment["LUMA_DUMP_LAYOUT"] != nil {
+                let m = CandidatePanel.shared.model
+                let cells = m.cellFrames.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value.integral)" }
+                FileHandle.standardError.write("LAYOUT bar \(m.barSize) content \(m.contentSize) cells \(cells)\n".data(using: .utf8)!)
+            }
         case .shift:
             send(type: .flagsChanged, flags: .shift, keyCode: 56)
             send(type: .flagsChanged, flags: [], keyCode: 56)

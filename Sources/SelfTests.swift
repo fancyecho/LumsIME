@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import CryptoKit
 
 /// Automated unit & regression tests run via `LumaIME --test` (used by `scripts/test.sh` and CI).
 @MainActor
@@ -98,7 +99,214 @@ func runUnitTests() {
     check(AIMemory.shared.lookup("daishuyuzishi") == nil, "AIMemory wears down to nil")
     AIMemory.shared.clear()
 
-    // 9. Rime lifecycle safety: shutdown guards session queries without crashing
+    // 9. Keys that aren't text never reach Rime as characters
+    func key(_ chars: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                         characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
+    }
+    check(KeyMap.keysym(for: key("\u{F708}", 96, .function)) == nil, "KeyMap ignores F5's function-key character")
+    check(KeyMap.keysym(for: key("a", 0)) == 0x61, "KeyMap still maps letters")
+    check(KeyMap.keysym(for: key("é", 0)) == 0x0100_00e9, "KeyMap still maps non-ASCII text")
+    check(!KeyMap.isText("\u{F702}") && !KeyMap.isText("\u{7f}") && KeyMap.isText("“"), "KeyMap.isText")
+
+    // 10. Luma's record of the text before the caret follows navigation, deletion and clicks
+    final class Sink: TextSink {
+        var text = ""
+        func insert(_ t: String) { text += t }
+        func setMarked(_ t: NSAttributedString, caret: Int) {}
+        func caretRect() -> NSRect { .zero }
+        func markedAttributes() -> [NSAttributedString.Key: Any] { [:] }
+        func textBeforeCaret(_ count: Int) -> String? { nil }
+    }
+    let engine = InputEngine()
+    let sink = Sink()  // the engine holds its sink weakly
+    engine.sink = sink
+    func type(_ letters: String) {
+        for ch in letters { _ = engine.handle(key(String(ch), 0xffff)) }
+        _ = engine.handle(key(" ", 49))
+    }
+    type("nihao")
+    check(engine.typingContext == "你好", "context records a commit (got \(engine.typingContext))")
+    _ = engine.handle(key("\u{F708}", 96, .function))
+    check(engine.typingContext == "你好", "context ignores F5 (got \(engine.typingContext.unicodeScalars.map { String($0.value, radix: 16) }))")
+    _ = engine.handle(key("\u{7f}", 51))
+    check(engine.typingContext == "你", "context drops a character on Backspace (got \(engine.typingContext))")
+    _ = engine.handle(key("\u{F702}", 123, .option))
+    check(engine.typingContext == "", "context resets on Option+Left (got \(engine.typingContext.unicodeScalars.map { String($0.value, radix: 16) }))")
+    type("nihao")
+    _ = engine.handle(key("\u{7f}", 51, .option))
+    check(engine.typingContext == "", "context resets on Option+Backspace (got \(engine.typingContext))")
+    _ = engine.handle(key("“", 33, .option))
+    check(engine.typingContext == "“", "context records an Option symbol (got \(engine.typingContext))")
+    type("nihao")
+    let click = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                   context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    check(!engine.handle(click), "a click goes on to the app")
+    check(engine.typingContext == "", "context resets on a click (got \(engine.typingContext))")
+    check(sink.text.hasPrefix("你好"), "the engine's commits reached the text (got \(sink.text))")
+    engine.close()
+    HabitMemory.shared.clear()
+
+    // 11. Grammar model: waiting between attempts, and spotting a replaced file early
+    check(GrammarModel.retryDelay(failures: 1, mismatch: false) == 3600, "grammar retry after 1 failure: an hour")
+    check(GrammarModel.retryDelay(failures: 3, mismatch: false) == 4 * 3600, "grammar retry doubles")
+    check(GrammarModel.retryDelay(failures: 9, mismatch: false) == 24 * 3600, "grammar retry tops out at a day")
+    check(GrammarModel.retryDelay(failures: 1, mismatch: true) == 7 * 24 * 3600, "grammar retry after a wrong file: a week")
+    func response(_ status: Int, _ headers: [String: String]) -> HTTPURLResponse {
+        HTTPURLResponse(url: GrammarModel.source, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+    }
+    let size = String(GrammarModel.byteCount)
+    check(GrammarModel.announcesWrongSize(response(200, ["Content-Length": "383928364"])), "grammar: wrong size spotted")
+    check(!GrammarModel.announcesWrongSize(response(200, ["Content-Length": size])), "grammar: right size passes")
+    check(!GrammarModel.announcesWrongSize(response(206, ["Content-Range": "bytes 1000-\(GrammarModel.byteCount - 1)/\(size)"])),
+          "grammar: right size passes on resume")
+    check(GrammarModel.announcesWrongSize(response(206, ["Content-Range": "bytes 1000-383928363/383928364"])),
+          "grammar: wrong size spotted on resume")
+
+    // 12. Release signatures
+    let signer = Curve25519.Signing.PrivateKey()
+    let signerPublic = signer.publicKey.rawRepresentation.base64EncodedString()
+    let digest = SHA256.hash(data: Data("LumaIME.zip".utf8))
+    let signature = try! signer.signature(for: Data(digest))
+    check((try? Updater.verifySignature(Data(signature.base64EncodedString().utf8), digest: digest, publicKey: signerPublic)) != nil,
+          "signature: base64 text verifies")
+    check((try? Updater.verifySignature(signature, digest: digest, publicKey: signerPublic)) != nil, "signature: raw bytes verify")
+    check((try? Updater.verifySignature(signature, digest: SHA256.hash(data: Data("other".utf8)), publicKey: signerPublic)) == nil,
+          "signature: another archive fails")
+    let stranger = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
+    check((try? Updater.verifySignature(signature, digest: digest, publicKey: stranger)) == nil, "signature: another key fails")
+    check(Updater.releasePublicKey.flatMap { Data(base64Encoded: $0) }.flatMap { try? Curve25519.Signing.PublicKey(rawRepresentation: $0) } != nil,
+          "signature: the app's release key is a valid Ed25519 key")
+
+    // 13. Updating: the user folder staged for deploying, and the build moved back into place
+    let fm = FileManager.default
+    let scratch = fm.temporaryDirectory.appendingPathComponent("luma-stage-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: scratch) }
+    let user = scratch.appendingPathComponent("user"), staged = scratch.appendingPathComponent("staged")
+    func write(_ path: String, _ text: String, in dir: URL) {
+        let url = dir.appendingPathComponent(path)
+        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+    }
+    for path in ["default.custom.yaml", "custom_phrase.txt", "lua/mine.lua", "build/old.bin", "rime_ice.userdb/LOCK",
+                 "habits.json", "ai_keys.json", "keys.log", "model.gram", ".grammar-download.resume", "sync/x"] {
+        write(path, "x", in: user)
+    }
+    try? Updater.stageUserFolder(from: user, to: staged)
+    let stagedNames = Set((try? fm.subpathsOfDirectory(atPath: staged.path)) ?? [])
+    check(["default.custom.yaml", "custom_phrase.txt", "lua/mine.lua", "build/old.bin"].allSatisfy(stagedNames.contains),
+          "staging copies config, scripts and the build (got \(stagedNames.sorted()))")
+    check(!stagedNames.contains { $0.hasPrefix("rime_ice.userdb") || $0.hasSuffix(".json") || $0.hasSuffix(".gram")
+                                  || $0.hasSuffix(".log") || $0.hasPrefix(".") || $0.hasPrefix("sync") },
+          "staging leaves learned words, keys, records and the model behind (got \(stagedNames.sorted()))")
+    write("built/old.bin", "new", in: scratch)
+    write("built/added.yaml", "new", in: scratch)
+    write("build/kept.bin", "old", in: user)
+    try? Updater.moveBuild(from: scratch.appendingPathComponent("built"), to: user.appendingPathComponent("build"))
+    func read(_ name: String) -> String? { try? String(contentsOf: user.appendingPathComponent("build/\(name)"), encoding: .utf8) }
+    check(read("old.bin") == "new" && read("added.yaml") == "new" && read("kept.bin") == "old",
+          "the new build replaces files by name and keeps the rest")
+
+    // 14. Arranging the page: what may lead, what goes to the lane, how keys and labels map
+    typealias A = CandidateArrangement
+    let page = A.Page(texts: ["实验", "试验", "时间", "事件"])
+    func ai(_ texts: [String], atHand: Bool = false, remembered: Bool = false, sure: Bool = false,
+            context: Bool = false) -> AISuggestions {
+        AISuggestions(pinyin: "shiyan", texts: texts, atHand: atHand, remembered: remembered, sure: sure, withContext: context)
+    }
+    let identity: [A.Entry] = [.rime(0), .rime(1), .rime(2), .rime(3)]
+    check(A.arrange(page, suggestions: nil, habit: nil) == (identity, []), "arrange: Rime's order by default")
+    check(A.arrange(page, suggestions: nil, habit: 1).list == [.rime(1), .rime(0), .rime(2), .rime(3)], "arrange: a habit lifts its word")
+    check(A.arrange(page, suggestions: ai(["新词"], atHand: true, remembered: true), habit: 1).list.first == .ai(0),
+          "arrange: a remembered AI pick leads, over a habit")
+    let late = A.arrange(page, suggestions: ai(["时间", "新词"]), habit: nil)
+    check(late.list == identity && late.lane == [.ai(1)], "arrange: a late answer moves nothing; a reading in sight only gets ✦")
+    check(A.arrange(page, suggestions: ai(["事件"]), habit: nil).lane == [.ai(0)], "arrange: a reading out of sight joins the lane")
+    check(A.arrange(page, suggestions: ai(["时间"], atHand: true, sure: true, context: true), habit: nil).list.first == .rime(2),
+          "arrange: a sure answer at hand, with context, leads")
+    check(A.arrange(page, suggestions: ai(["时间"], atHand: true, sure: true), habit: nil).list.first == .rime(0),
+          "arrange: without context, a sure answer doesn't lead")
+    var composed = page
+    composed.firstComposed = true
+    check(A.arrange(composed, suggestions: ai(["时间"], atHand: true), habit: nil).list.first == .rime(2),
+          "arrange: an answer at hand leads over a phrase Rime pieced together")
+    check(A.arrange(page, suggestions: ai(["时间"], atHand: true, sure: true, context: true), habit: 1).list.first == .rime(1),
+          "arrange: a habit leads over the model's guess")
+    var later = page
+    later.pageNo = 1
+    check(A.arrange(later, suggestions: ai(["新词"], atHand: true, remembered: true), habit: 1) == (identity, []),
+          "arrange: later pages stay as Rime has them")
+    var editing = page
+    editing.caretAtEnd = false
+    check(A.arrange(editing, suggestions: nil, habit: 1) == (identity, []), "arrange: no reordering while editing mid-input")
+    check(A.arrange(page, suggestions: ai(["甲", "乙", "丙", "丁"]), habit: nil).lane.count == 3, "arrange: the lane holds three")
+    check(A.laneKeys(selectKeys: A.digits, pageSize: 7) == ["8", "9", "0"], "lane keys: 8 9 0 with seven per page")
+    check(A.laneKeys(selectKeys: A.digits, pageSize: 5) == ["6", "7", "8"], "lane keys: 6 7 8 with five per page")
+    check(A.laneKeys(selectKeys: A.digits, pageSize: 9) == ["0"], "lane keys: 0 with nine per page")
+    check(A.laneKeys(selectKeys: [";", "'", ","], pageSize: 3) == ["1", "2", "3"], "lane keys: free digits with custom select keys")
+    check(A.entry(forKey: "8", selectKeys: A.digits, laneKeys: ["8", "9", "0"], laneStart: 7, count: 9) == 7, "keys: 8 takes the lane's first")
+    check(A.entry(forKey: "0", selectKeys: A.digits, laneKeys: ["8", "9", "0"], laneStart: 7, count: 9) == nil, "keys: no third lane word")
+    check(A.entry(forKey: "3", selectKeys: A.digits, laneKeys: ["8", "9", "0"], laneStart: 7, count: 9) == 2, "keys: 3 takes the third")
+    check(A.entry(forKey: "'", selectKeys: [";", "'"], laneKeys: [], laneStart: 2, count: 2) == 1, "keys: custom select keys pick by position")
+    check(A.label(at: 1, laneStart: 3, laneKeys: ["4"], pageLabels: ["①", "②", "③"]) == "②", "labels: the position's own label")
+    check(A.label(at: 3, laneStart: 3, laneKeys: ["4"], pageLabels: ["①", "②", "③"]) == "4", "labels: the lane key")
+    check(A.label(at: 3, laneStart: 3, laneKeys: [], pageLabels: ["①", "②", "③"]) == "⇥", "labels: Tab when no digit is free")
+
+    // 15. Settings reach live sessions: English punctuation in Chinese mode
+    do {
+        let engine = InputEngine()
+        let sink = Sink()
+        engine.sink = sink
+        LumaSettings.chinesePunctuation = false
+        for ch in "nihao" { _ = engine.handle(key(String(ch), 0xffff)) }
+        // (Rime commits the word and leaves the ASCII comma to the app.)
+        let passed = !engine.handle(key(",", 43))
+        check(sink.text == "你好" && passed, "punctuation off: the comma goes to the app as typed (got \(sink.text))")
+        LumaSettings.chinesePunctuation = true
+        for ch in "nihao" { _ = engine.handle(key(String(ch), 0xffff)) }
+        _ = engine.handle(key(",", 43))
+        check(sink.text == "你好你好，", "punctuation back on: a Chinese comma (got \(sink.text))")
+        UserDefaults.standard.removeObject(forKey: "chinesePunctuation")
+        engine.close()
+        HabitMemory.shared.clear()
+    }
+
+    // 16. Page size through Rime's levers: written to default.custom.yaml, effective after deploying
+    check(Rime.shared.customize("default", "menu/page_size", int: 6), "levers write default.custom.yaml")
+    let custom = (try? String(contentsOfFile: LumaPaths.user + "/default.custom.yaml", encoding: .utf8)) ?? ""
+    check(custom.contains("page_size") && custom.contains("rime_ice"), "the patch keeps schema_list (got \(custom))")
+    Rime.shared.shutdown()
+    Rime.shared.start(fullCheck: true, wait: true)
+    check(Rime.shared.schemaInt("rime_ice", "menu/page_size") == 6, "page size 6 after deploying")
+    Rime.shared.customize("default", "menu/page_size", int: 7)
+
+    // 16b. Release notes in the reader's language, styled, without the install instructions
+    let notes = """
+    柔光改为按页面像素自适应的双光学混合
+    Per-pixel dual-optics Soft glow
+
+    - **修复光效消失**：改用 `.colorDodge` 与 `.lighten`。
+      **Page-adaptive Soft glow**: `.colorDodge` (sunlight) and `.lighten`; two glasses, 通透 and 柔雾.
+
+    0.2.0 及以上会自动更新，也可在输入法菜单中「检查更新…」。
+    0.2.0 and later update themselves.
+
+    ```bash
+    curl …
+    ```
+    """
+    let zhLines = ReleaseNotes.lines(notes, chinese: true)
+    check(zhLines.map(\.text) == ["柔光改为按页面像素自适应的双光学混合", "**修复光效消失**：改用 `.colorDodge` 与 `.lighten`。"],
+          "notes: Chinese lines only, up to the install note (got \(zhLines.map(\.text)))")
+    check(zhLines.first?.lead == true && zhLines.last?.bullet == true, "notes: a headline and a bullet")
+    let enLines = ReleaseNotes.lines(notes, chinese: false)
+    check(enLines.count == 2 && enLines[1].bullet && enLines[1].text.hasPrefix("**Page-adaptive"),
+          "notes: the English line under a bullet becomes the bullet (got \(enLines.map(\.text)))")
+    check(ReleaseNotes.lines("Fixes.\n- One\n- Two", chinese: true).count == 3, "notes: one language only shows as it is")
+    let styled = ReleaseNotes.attributed(notes, chinese: true).string
+    check(!styled.contains("**") && !styled.contains("`") && styled.contains("•"), "notes: Markdown styled, not shown (got \(styled))")
+
+    // 17. Rime lifecycle safety: shutdown guards session queries without crashing
     Rime.shared.shutdown()
     check(!Rime.shared.isReady, "Rime not ready after shutdown")
     check(Rime.shared.createSession() == 0, "Rime refuses createSession while shut down")

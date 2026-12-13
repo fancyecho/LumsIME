@@ -48,8 +48,22 @@ enum KeyMap {
         guard let scalar = chars?.unicodeScalars.first else { return nil }
         let v = scalar.value
         if v >= 0x20 && v < 0x7f { return Int32(v) }
-        if v >= 0xa0 { return Int32(0x0100_0000 + v) }
+        // F1–F12, Help, Insert and the like arrive as Apple's private-use function-key
+        // characters (U+F700–U+F8FF): keys, not text Rime should read.
+        if v >= 0xa0 && !isFunctionKey(scalar) { return Int32(0x0100_0000 + v) }
         return nil
+    }
+
+    /// One of the characters AppKit reports for non-text keys (arrows, F-keys, Home/End…).
+    static func isFunctionKey(_ scalar: Unicode.Scalar) -> Bool {
+        (0xF700...0xF8FF).contains(scalar.value)
+    }
+
+    /// The characters of a key that types text: printable, with no control or function keys.
+    static func isText(_ characters: String) -> Bool {
+        !characters.isEmpty && characters.unicodeScalars.allSatisfy {
+            $0.value >= 0x20 && $0.value != 0x7f && !isFunctionKey($0)
+        }
     }
 
     /// Keysym and flag for a modifier key reported via `flagsChanged`.

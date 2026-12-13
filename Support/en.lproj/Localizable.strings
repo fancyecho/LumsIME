@@ -15,6 +15,8 @@
 "menu.grammar_downloading" = "Grammar Model · Downloading %d%%";
 "menu.grammar_verifying" = "Grammar Model · Verifying";
 "menu.grammar_failed" = "Grammar Model · Failed, click to retry";
+"menu.grammar_waiting" = "Grammar Model · Waiting for an unmetered network";
+"menu.grammar_mismatch" = "Grammar Model · Unexpected file, click to retry";
 
 "status.deploying" = "Preparing dictionaries…";
 "toast.chinese" = "Chinese";
@@ -41,12 +43,15 @@
 
 "prefs.section.smart" = "Sentences & Correction";
 "prefs.grammar" = "Wanxiang Grammar Model";
-"prefs.grammar.desc" = "About 390 MB, downloaded and SHA-256 verified in the background for better sentences; deleted when turned off.";
+"prefs.grammar.desc" = "About 390 MB, downloaded in the background on an unmetered network and SHA-256 verified, for better sentences; deleted when turned off.";
 "prefs.grammar.ready" = "Active";
 "prefs.grammar.absent" = "Not installed";
 "prefs.grammar.downloading" = "Downloading %d%%";
 "prefs.grammar.verifying" = "Verifying…";
 "prefs.grammar.failed" = "Failed";
+"prefs.grammar.waiting" = "Waiting for an unmetered network";
+"prefs.grammar.mismatch" = "Unexpected file";
+"prefs.grammar.download_now" = "Download Now";
 "prefs.grammar.retry" = "Retry";
 "prefs.typo" = "Typo correction";
 "prefs.typo.desc" = "Recognises swapped, doubled, dropped, neighbouring-key slips, z/zh and -n/-ng.";
@@ -112,7 +117,7 @@
 "updater.btn.skip" = "Skip This Version";
 "updater.uptodate.title" = "You're Up to Date";
 "updater.installing.title" = "Updating to %@…";
-"updater.installing.body" = "Downloading, verifying and building dictionaries; about half a minute.";
+"updater.installing.body" = "Downloading, verifying and building dictionaries; about half a minute. You can keep typing meanwhile.";
 "updater.btn.hide" = "Hide";
 "updater.done.title" = "Updated to %@";
 "updater.done.body" = "The new version starts the next time you type.";
@@ -121,3 +126,43 @@
 "updater.btn.open_releases" = "Open Releases";
 "updater.btn.close" = "Close";
 "updater.btn.ok" = "OK";
+
+/* 0.9: deploy notice, input options, tips */
+"deploy.failed.title" = "Dictionaries failed to deploy";
+"deploy.failed.body" = "Most likely a config file has a mistake in it. Until it's fixed, Luma keeps using the dictionaries from the last successful deploy. Once it is, choose Redeploy in the input menu.";
+"menu.deploy_failed" = "Deploy Failed · Open Config Folder";
+"prefs.redeploy.failed" = "The last deploy failed; check your config files";
+"prefs.section.candidates" = "Candidates & Punctuation";
+"prefs.page_size" = "Candidates per page";
+"prefs.page_size.desc" = "AI suggestions take the digits left over (8, 9 and 0 with 7 per page). Changing it redeploys automatically.";
+"prefs.chinese_punct" = "Chinese punctuation";
+"prefs.chinese_punct.desc" = "When off, Chinese mode types English punctuation too.";
+"prefs.section.mode" = "Chinese / English";
+"prefs.mode_on_focus" = "Show 中 / A when switching fields";
+"prefs.mode_on_focus.desc" = "When a field you move into isn't in the same mode as the last one, 中 / A flashes at the caret.";
+"prefs.english_apps" = "Start in English in these apps";
+"prefs.english_apps.desc" = "New fields in these apps start in English; Shift switches as usual. Handy for terminals and code editors.";
+"prefs.apps.empty" = "(none)";
+"prefs.tab.tips" = "Tips";
+"tips.section.keys" = "Keys";
+"tips.key.space" = "Space";
+"tips.shift" = "Switch Chinese / English; pinyin being typed goes in as English";
+"tips.commit" = "Commit the highlighted candidate / the numbered one";
+"tips.move" = "Move the highlight (↑ ↓ in the vertical layout)";
+"tips.page" = "Change page; Page Up / Page Down or the page arrows work too";
+"tips.ai" = "Pick an AI suggestion: the words at the right end, past the divider";
+"tips.return" = "Put the typed letters in as they are";
+"tips.escape" = "Cancel";
+"tips.option" = "Type the keyboard layout's symbol, e.g. ⌥[ gives “";
+"tips.capital" = "Type a capital directly when no pinyin is being typed";
+"tips.section.marks" = "Marks on candidates";
+"tips.mark.lead" = "The first word is a size up: it's the one Space takes";
+"tips.mark.ai" = "A reading suggested by AI";
+"tips.mark.typo" = "A typo correction; with the pinyin line on, the corrected syllables take the accent colour";
+"tips.section.learning" = "What it remembers";
+"tips.learning" = "Which word you usually pick for a reading, which word tends to follow which, and the AI suggestions you picked are kept on your Mac and come first next time. Clear them under Input and AI Assist.";
+"updater.btn.retry" = "Retry";
+"updater.step.download" = "Downloading… %d%%";
+"updater.step.verify" = "Verifying the signature…";
+"updater.step.build" = "Building dictionaries…";
+"updater.step.install" = "Installing…";

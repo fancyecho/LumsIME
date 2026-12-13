@@ -66,6 +66,10 @@ final class PanelModel {
     @ObservationIgnored var cellFrames: [Int: CGRect] = [:]
     @ObservationIgnored var onSelect: ((Int) -> Void)?
     @ObservationIgnored var onPage: ((Int) -> Void)?
+    /// Where the pointer was when the candidates last changed. The words shift under a pointer
+    /// left resting there (hidden while typing), and that's no reason to light one up: hover
+    /// counts only once the mouse has moved.
+    @ObservationIgnored var pointerAtUpdate: NSPoint = .zero
 }
 
 /// A borderless, non-activating panel that floats next to the text caret.
@@ -140,11 +144,43 @@ final class CandidatePanel {
         window.contentView = host
         model.onResize = { [weak self] in self?.contentResized() }
 
+        // A two-finger swipe or the scroll wheel over the bar turns its pages.
+        NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            MainActor.assumeIsolated { self?.scrolled(event) == true } ? nil : event
+        }
+
         // Switching desktops takes the panel down at once, so it never lingers on the old one.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
                                                           object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.spaceChanged() }
         }
+    }
+
+    /// How far the current trackpad gesture has gone toward the next page turn.
+    private var scrollTravel: CGFloat = 0
+
+    /// Pages by the scroll over the bar, the way content scrolls: up or left (fingers moving up
+    /// or left, with natural scrolling) for the next page. A trackpad turns a page every so far
+    /// along a gesture, not on the glide after the fingers lift; a wheel turns one per notch.
+    /// Returns whether the scroll was the bar's.
+    private func scrolled(_ event: NSEvent) -> Bool {
+        guard event.window === window, model.mode == .candidates, model.visible, wanted else { return false }
+        guard event.momentumPhase.isEmpty else { return true }
+        if event.phase == .began || event.phase == .mayBegin { scrollTravel = 0 }
+        let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+        let delta = abs(dx) > abs(dy) ? dx : dy
+        guard delta != 0 else { return true }
+        let step: Int
+        if event.hasPreciseScrollingDeltas {
+            scrollTravel += delta
+            guard abs(scrollTravel) >= 40 else { return true }
+            step = scrollTravel < 0 ? 1 : -1
+            scrollTravel = 0
+        } else {
+            step = delta < 0 ? 1 : -1
+        }
+        if step > 0 ? model.hasNext : model.hasPrev { model.onPage?(step) }
+        return true
     }
 
     private func updateCanvasSize() {
@@ -292,6 +328,7 @@ final class CandidatePanel {
         lastCaret = caret
         model.onSelect = onSelect
         model.onPage = onPage
+        model.pointerAtUpdate = NSEvent.mouseLocation
         if st.pageNo != model.pageNo {
             model.pageDirection = st.pageNo > model.pageNo ? 1 : -1
             model.hovered = nil
@@ -336,8 +373,30 @@ final class CandidatePanel {
         dismiss()
     }
 
+    /// The mode (中 or A) last shown on screen, by the switch or by focusing a field.
+    private var shownChinese: Bool?
+    private var focusWork: DispatchWorkItem?
+
+    /// A text field came into focus in `chinese` mode. When that's not the mode last on screen,
+    /// the switch shows at its caret, once the app has put the caret there.
+    func focused(chinese: Bool, for owner: AnyObject, caret: @escaping () -> NSRect) {
+        focusWork?.cancel()
+        guard let shown = shownChinese else { return shownChinese = chinese }
+        guard shown != chinese else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !(self.wanted && self.owner !== owner) else { return }
+            let rect = caret()
+            // No caret to show it at (a field that won't say where it is): not at the mouse.
+            guard self.plausible(rect) else { return }
+            self.toast(chinese: chinese, near: rect)
+        }
+        focusWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+    }
+
     /// Briefly shows the 中 / A switch at the caret, the lens gliding over to the new mode.
     func toast(chinese: Bool, near caret: NSRect) {
+        shownChinese = chinese
         if model.mode == .candidates && model.visible { return }
         hideWork?.cancel()
         toastWork?.cancel()

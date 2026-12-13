@@ -7,13 +7,16 @@ final class LumaInputController: IMKInputController {
     private var sink: ClientSink?
 
     override func recognizedEvents(_ sender: Any!) -> Int {
-        Int(NSEvent.EventTypeMask([.keyDown, .flagsChanged]).rawValue)
+        // Clicks too: one can move the caret, so what Luma knows of the text before it is reset.
+        Int(NSEvent.EventTypeMask([.keyDown, .flagsChanged, .leftMouseDown]).rawValue)
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, let client = sender as? IMKTextInput else { return false }
         return MainActor.assumeIsolated {
             let handled = bind(client).handle(event)
+            // (keyCode and characters exist only on key events: reading them off a click raises.)
+            guard event.type == .keyDown || event.type == .flagsChanged else { return handled }
             LumaSettings.debugLog({
                 func show(_ s: String?) -> String {
                     (s ?? "nil").unicodeScalars.map { $0.value < 0x20 || $0.value == 0x7f ? String(format: "\\u{%x}", $0.value) : String($0) }.joined()
@@ -32,7 +35,7 @@ final class LumaInputController: IMKInputController {
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
         if let client = sender as? IMKTextInput {
-            MainActor.assumeIsolated { _ = bind(client) }
+            MainActor.assumeIsolated { bind(client).activated() }
         }
     }
 
@@ -80,11 +83,17 @@ final class LumaInputController: IMKInputController {
         // Surface grammar model download progress or failure directly when active.
         let model = MainActor.assumeIsolated { (GrammarModel.shared.menuTitle, GrammarModel.shared.state) }
         switch model.1 {
-        case .downloading, .verifying, .failed:
+        case .waiting, .downloading, .verifying, .failed:
             let item = menu.addItem(withTitle: model.0, action: #selector(grammarAction(_:)), keyEquivalent: "")
             item.state = model.1 == .failed ? .off : .mixed
         case .ready, .absent:
             break
+        }
+        // The last deploy failed: say so where the fix starts.
+        if MainActor.assumeIsolated({ Rime.shared.lastDeploySucceeded == false }) {
+            let item = menu.addItem(withTitle: L10n.t("menu.deploy_failed", fallback: "部署失败 · 打开配置目录"),
+                                    action: #selector(openConfigFolder(_:)), keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
         }
 
         menu.addItem(.separator())
@@ -130,6 +139,10 @@ final class LumaInputController: IMKInputController {
                 PreferencesWindow.shared.show(tab: .input)
             }
         }
+    }
+
+    @objc func openConfigFolder(_ sender: Any?) {
+        MainActor.assumeIsolated { DeployNotice.shared.openConfig() }
     }
 
     @objc func openPreferences(_ sender: Any?) {

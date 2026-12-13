@@ -16,6 +16,15 @@ enum LumaGlow: String, CaseIterable, Identifiable {
 }
 
 enum LumaSettings {
+    /// Posted when a setting that Rime sessions carry changes (typo correction, emoji, layout,
+    /// punctuation), so each engine applies it before its next key instead of checking
+    /// every keystroke.
+    static let didChangeNotification = Notification.Name("LumaSettingsDidChange")
+
+    private static func sessionsNeedUpdate() {
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    }
+
     /// 光效. (Kept under the key of 磨砂, the one skin since 晶透 was retired; before skins it was "glow".)
     static var glow: LumaGlow {
         get {
@@ -32,7 +41,10 @@ enum LumaSettings {
             if let arg = argument("--layout"), let layout = LumaLayout(rawValue: arg) { return layout }
             return UserDefaults.standard.string(forKey: "layout").flatMap(LumaLayout.init) ?? .horizontal
         }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "layout") }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: "layout")
+            sessionsNeedUpdate()
+        }
     }
 
     /// The pinyin line above the candidates. Off by default: the text field already shows it.
@@ -47,13 +59,45 @@ enum LumaSettings {
     /// Emoji among the candidates (rime-ice's emoji switch). Off by default.
     static var emoji: Bool {
         get { UserDefaults.standard.object(forKey: "emoji") as? Bool ?? false }
-        set { UserDefaults.standard.set(newValue, forKey: "emoji") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "emoji")
+            sessionsNeedUpdate()
+        }
     }
 
     /// Smart typo correction (see Support/rime/lua/luma_typo.lua).
     static var typoCorrection: Bool {
         get { UserDefaults.standard.object(forKey: "typoCorrection") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "typoCorrection") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "typoCorrection")
+            sessionsNeedUpdate()
+        }
+    }
+
+    /// Chinese punctuation in Chinese mode (off: ASCII punctuation, rime-ice's ascii_punct).
+    static var chinesePunctuation: Bool {
+        get { UserDefaults.standard.object(forKey: "chinesePunctuation") as? Bool ?? true }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "chinesePunctuation")
+            sessionsNeedUpdate()
+        }
+    }
+
+    /// Apps whose text fields start out in English (like Squirrel's app_options ascii_mode).
+    /// Empty by default.
+    static var englishApps: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "englishApps") ?? [] }
+        set {
+            let unique = Array(NSOrderedSet(array: newValue.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty })) as? [String] ?? []
+            UserDefaults.standard.set(unique, forKey: "englishApps")
+        }
+    }
+
+    /// Briefly show 中 / A when moving into a text field whose mode differs from the last one seen.
+    static var showModeOnFocus: Bool {
+        get { UserDefaults.standard.object(forKey: "showModeOnFocus") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "showModeOnFocus") }
     }
 
     /// The grammar model (see GrammarModel): downloaded when on, removed when switched off.

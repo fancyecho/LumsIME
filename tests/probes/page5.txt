@@ -1,0 +1,7 @@
+nihao    text=[] marked=[ni hao] menu=[">你好", "拟好", "你", "尼", "泥"]
+1        text=[你好] marked=[] menu=[">你好", "拟好", "你", "尼", "泥"]
+shijie   text=[你好] marked=[shi jie] menu=[">世界", "时节", "师姐", "视界", "十届"]
+right    text=[你好] marked=[shi jie] menu=["世界", ">时节", "师姐", "视界", "十届"]
+space    text=[你好时节] marked=[] menu=["世界", ">时节", "师姐", "视界", "十届"]
+S+H      text=[你好时节H] marked=[] menu=["世界", ">时节", "师姐", "视界", "十届"]
+i        text=[你好时节H] marked=[i] menu=[">一", "以", "已", "亦", "ID"]

@@ -21,6 +21,11 @@ final class PreferencesStore {
     var typoCorrection: Bool = LumaSettings.typoCorrection
     var emoji: Bool = LumaSettings.emoji
     var learnHabits: Bool = LumaSettings.learnHabits
+    var chinesePunctuation: Bool = LumaSettings.chinesePunctuation
+    var showModeOnFocus: Bool = LumaSettings.showModeOnFocus
+    var englishApps: [String] = LumaSettings.englishApps
+    /// Candidates per page, as the last deploy set it.
+    var pageSize: Int = 7
 
     var aiEnabled: Bool = AISettings.enabled
     var aiProvider: AIProvider = AISettings.provider
@@ -35,6 +40,7 @@ final class PreferencesStore {
     var rememberedCount: Int = AIMemory.shared.count
     var habitsCount: Int = HabitMemory.shared.count
     var isDeploying: Bool = Rime.shared.isDeploying
+    var deployFailed: Bool = Rime.shared.lastDeploySucceeded == false
 
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
@@ -49,8 +55,12 @@ final class PreferencesStore {
         observers.append(nc.addObserver(forName: Rime.willResetNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.isDeploying = true }
         })
-        observers.append(nc.addObserver(forName: Rime.didDeployNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.isDeploying = Rime.shared.isDeploying }
+        observers.append(nc.addObserver(forName: Rime.didDeployNotification, object: nil, queue: .main) { [weak self] note in
+            // (librime says it's done a moment before it leaves maintenance mode, so don't ask it.)
+            MainActor.assumeIsolated {
+                self?.isDeploying = false
+                self?.deployFailed = (note.userInfo?["succeeded"] as? Bool) == false
+            }
         })
     }
 
@@ -66,6 +76,11 @@ final class PreferencesStore {
         typoCorrection = LumaSettings.typoCorrection
         emoji = LumaSettings.emoji
         learnHabits = LumaSettings.learnHabits
+        chinesePunctuation = LumaSettings.chinesePunctuation
+        showModeOnFocus = LumaSettings.showModeOnFocus
+        englishApps = LumaSettings.englishApps
+        pageSize = Rime.shared.schemaInt("rime_ice", "menu/page_size") ?? pageSize
+        deployFailed = Rime.shared.lastDeploySucceeded == false
         aiEnabled = AISettings.enabled
         aiProvider = AISettings.provider
         aiBaseURL = AISettings.customBaseURL
@@ -117,6 +132,40 @@ final class PreferencesStore {
     func setTypoCorrection(_ value: Bool) {
         typoCorrection = value
         LumaSettings.typoCorrection = value
+    }
+
+    func setChinesePunctuation(_ value: Bool) {
+        chinesePunctuation = value
+        LumaSettings.chinesePunctuation = value
+    }
+
+    func setShowModeOnFocus(_ value: Bool) {
+        showModeOnFocus = value
+        LumaSettings.showModeOnFocus = value
+    }
+
+    func addEnglishApp(_ bundleID: String) {
+        guard !englishApps.contains(bundleID) else { return }
+        englishApps.append(bundleID)
+        LumaSettings.englishApps = englishApps
+    }
+
+    func removeEnglishApp(_ bundleID: String) {
+        englishApps.removeAll { $0 == bundleID }
+        LumaSettings.englishApps = englishApps
+    }
+
+    /// Writes the page size into default.custom.yaml (Rime's own way, keeping the rest of the
+    /// file) and redeploys, which is what it takes.
+    func setPageSize(_ value: Int) {
+        guard value != pageSize else { return }
+        let previous = pageSize
+        pageSize = value
+        if Rime.shared.customize("default", "menu/page_size", int: value) {
+            redeploy()
+        } else {
+            pageSize = previous
+        }
     }
 
     func setEmoji(_ value: Bool) {
@@ -194,7 +243,7 @@ final class PreferencesWindow {
     static let shared = PreferencesWindow()
 
     enum Tab: Hashable {
-        case appearance, input, ai, updates
+        case appearance, input, ai, tips, updates
     }
 
     @MainActor @Observable final class Router {
@@ -203,6 +252,20 @@ final class PreferencesWindow {
 
     private let router = Router()
     private var window: NSWindow?
+
+    /// `--preview-prefs`: shows a tab and, with a snapshot path, draws the window there and quits.
+    func preview(tab name: String, snapshot: String?) {
+        let tabs: [String: Tab] = ["appearance": .appearance, "input": .input, "ai": .ai, "tips": .tips, "updates": .updates]
+        show(tab: tabs[name] ?? .appearance)
+        guard let snapshot else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let view = self?.window?.contentView?.superview ?? self?.window?.contentView,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: snapshot))
+            exit(0)
+        }
+    }
 
     func show(tab: Tab? = nil) {
         if let tab { router.tab = tab }
@@ -262,6 +325,10 @@ private struct PreferencesView: View {
             AITab(store: store)
                 .tabItem { Label(L10n.t("prefs.tab.ai", fallback: "AI 辅助"), systemImage: "wand.and.stars") }
                 .tag(PreferencesWindow.Tab.ai)
+
+            TipsTab()
+                .tabItem { Label(L10n.t("prefs.tab.tips", fallback: "技巧"), systemImage: "lightbulb") }
+                .tag(PreferencesWindow.Tab.tips)
 
             UpdatesTab(store: store)
                 .tabItem { Label(L10n.t("prefs.tab.updates", fallback: "更新"), systemImage: "arrow.triangle.2.circlepath") }
@@ -338,10 +405,17 @@ private struct InputTab: View {
                             .font(.caption)
                             .foregroundStyle(grammar.state == .failed ? .orange : .secondary)
                     }
-                    Text(L10n.t("prefs.grammar.desc", fallback: "约 390 MB，后台下载并校验 SHA-256，显著提升长句与虚词准确度；关闭时自动删除。"))
+                    Text(L10n.t("prefs.grammar.desc", fallback: "约 390 MB，在非计费网络下后台下载并校验 SHA-256，显著提升长句与虚词准确度；关闭时自动删除。"))
                 }
                 if case .downloading(let progress) = grammar.state {
                     ProgressView(value: progress)
+                } else if grammar.state == .waiting {
+                    HStack {
+                        Spacer()
+                        Button(L10n.t("prefs.grammar.download_now", fallback: "立即下载")) {
+                            GrammarModel.shared.download()
+                        }
+                    }
                 } else if grammar.state == .failed {
                     HStack {
                         Spacer()
@@ -356,6 +430,31 @@ private struct InputTab: View {
                 }
                 Toggle(L10n.t("prefs.emoji", fallback: "Emoji 候选"),
                        isOn: Binding(get: { store.emoji }, set: { store.setEmoji($0) }))
+            }
+
+            Section(L10n.t("prefs.section.candidates", fallback: "候选与标点")) {
+                Picker(selection: Binding(get: { store.pageSize }, set: { store.setPageSize($0) })) {
+                    ForEach(5...9, id: \.self) { Text("\($0)").tag($0) }
+                } label: {
+                    Text(L10n.t("prefs.page_size", fallback: "每页候选数"))
+                    Text(L10n.t("prefs.page_size.desc", fallback: "AI 候选用剩下的数字键（每页 7 个时是 8、9、0）。修改后会自动重新部署。"))
+                }
+                .disabled(store.isDeploying)
+                Toggle(isOn: Binding(get: { store.chinesePunctuation }, set: { store.setChinesePunctuation($0) })) {
+                    Text(L10n.t("prefs.chinese_punct", fallback: "中文标点"))
+                    Text(L10n.t("prefs.chinese_punct.desc", fallback: "关闭后，中文状态下也输入英文标点。"))
+                }
+            }
+
+            Section(L10n.t("prefs.section.mode", fallback: "中 / 英")) {
+                Toggle(isOn: Binding(get: { store.showModeOnFocus }, set: { store.setShowModeOnFocus($0) })) {
+                    Text(L10n.t("prefs.mode_on_focus", fallback: "切换输入框时提示中 / 英"))
+                    Text(L10n.t("prefs.mode_on_focus.desc", fallback: "进入的输入框和上一个不是同一种状态时，在光标处闪一下「中 / A」。"))
+                }
+                AppListEditor(title: L10n.t("prefs.english_apps", fallback: "在这些应用中默认英文"),
+                              detail: L10n.t("prefs.english_apps.desc", fallback: "这些应用里新的输入框从英文开始，按 Shift 照常切换。适合终端和代码编辑器。"),
+                              apps: store.englishApps,
+                              onAdd: store.addEnglishApp, onRemove: store.removeEnglishApp)
             }
 
             Section(L10n.t("prefs.section.habits", fallback: "本地习惯")) {
@@ -386,6 +485,12 @@ private struct InputTab: View {
                         Text(L10n.t("prefs.redeploy.running", fallback: "正在重新部署…"))
                             .foregroundStyle(.secondary)
                     } else {
+                        if store.deployFailed {
+                            Label(L10n.t("prefs.redeploy.failed", fallback: "上次部署失败，请检查配置文件"),
+                                  systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                                .font(.callout)
+                        }
                         Button(L10n.t("prefs.redeploy", fallback: "重新部署")) {
                             store.redeploy()
                         }
@@ -454,32 +559,11 @@ private struct AITab: View {
                     Text(L10n.t("prefs.ai.use_context.desc", fallback: "把光标前最多 40 个字发给模型以提高准确度。切换输入框、移动光标或停顿 3 分钟后清空。"))
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.t("prefs.ai.excluded", fallback: "在这些应用中禁用 AI 辅助"))
-                    Text(L10n.t("prefs.ai.excluded.desc", fallback: "密码管理器与终端默认已加入，防止敏感内容随上文发送。"))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 4) {
-                            ForEach(store.excludedApps, id: \.self) { bundleID in
-                                ExcludedAppRow(bundleID: bundleID) {
-                                    store.removeExcludedApp(bundleID)
-                                }
-                            }
-                        }
-                        .padding(6)
-                    }
-                    .frame(height: 100)
-                    .background(Color(nsColor: .textBackgroundColor).opacity(0.6))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25), lineWidth: 0.5))
-
-                    HStack {
-                        Button(L10n.t("prefs.ai.excluded.add", fallback: "添加应用…")) { pickAppToExclude() }
-                        Spacer()
-                        Button(L10n.t("prefs.ai.excluded.reset", fallback: "恢复默认")) { store.resetExcludedApps() }
-                    }
-                }
+                AppListEditor(title: L10n.t("prefs.ai.excluded", fallback: "在这些应用中禁用 AI 辅助"),
+                              detail: L10n.t("prefs.ai.excluded.desc", fallback: "密码管理器与终端默认已加入，防止敏感内容随上文发送。"),
+                              apps: store.excludedApps,
+                              onAdd: store.addExcludedApp, onRemove: store.removeExcludedApp,
+                              onReset: store.resetExcludedApps)
             }
 
             Section(L10n.t("prefs.ai.section.memory", fallback: "本地记忆")) {
@@ -526,22 +610,6 @@ private struct AITab: View {
         }
     }
 
-    private func pickAppToExclude() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.level = .floating + 1
-        if panel.runModal() == .OK {
-            for url in panel.urls {
-                if let bid = Bundle(url: url)?.bundleIdentifier {
-                    store.addExcludedApp(bid)
-                }
-            }
-        }
-    }
-
     private func runTest() {
         let config: AIConfig
         do {
@@ -562,6 +630,138 @@ private struct AITab: View {
                 test = .failed(error.localizedDescription)
             }
         }
+    }
+}
+
+/// A list of apps by bundle identifier, with Add… (an app picker) and, optionally, Restore Defaults.
+private struct AppListEditor: View {
+    let title: String
+    let detail: String
+    let apps: [String]
+    let onAdd: (String) -> Void
+    let onRemove: (String) -> Void
+    var onReset: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+            Text(detail)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(apps, id: \.self) { bundleID in
+                        ExcludedAppRow(bundleID: bundleID) { onRemove(bundleID) }
+                    }
+                }
+                .padding(6)
+            }
+            .frame(height: apps.isEmpty ? 34 : 100)
+            .overlay {
+                if apps.isEmpty {
+                    Text(L10n.t("prefs.apps.empty", fallback: "（无）")).foregroundStyle(.tertiary)
+                }
+            }
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.6))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25), lineWidth: 0.5))
+
+            HStack {
+                Button(L10n.t("prefs.ai.excluded.add", fallback: "添加应用…")) { pickApps() }
+                Spacer()
+                if let onReset {
+                    Button(L10n.t("prefs.ai.excluded.reset", fallback: "恢复默认"), action: onReset)
+                }
+            }
+        }
+    }
+
+    private func pickApps() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.level = .floating + 1
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            if let bundleID = Bundle(url: url)?.bundleIdentifier { onAdd(bundleID) }
+        }
+    }
+}
+
+// MARK: - Tips Tab
+
+/// What the keys do and what the marks on candidates mean, which the panel itself never says.
+private struct TipsTab: View {
+    private struct Tip: Identifiable {
+        let keys: [String]
+        let text: String
+        var id: String { text }
+    }
+
+    private var keyTips: [Tip] {
+        [
+            Tip(keys: ["⇧"], text: L10n.t("tips.shift", fallback: "中 / 英切换；正在输入的拼音直接作为英文上屏")),
+            Tip(keys: [L10n.t("tips.key.space", fallback: "空格"), "1–9"], text: L10n.t("tips.commit", fallback: "上屏选中的候选 / 对应编号的候选")),
+            Tip(keys: ["←", "→"], text: L10n.t("tips.move", fallback: "移动选中项（竖排时用 ↑ ↓）")),
+            Tip(keys: ["-", "="], text: L10n.t("tips.page", fallback: "翻页，也可以用 Page Up / Page Down 或点翻页箭头")),
+            Tip(keys: ["⇥", "8 9 0"], text: L10n.t("tips.ai", fallback: "选 AI 候选：候选条最右端、竖线后面的那几个")),
+            Tip(keys: ["↩"], text: L10n.t("tips.return", fallback: "把打出的字母原样上屏")),
+            Tip(keys: ["esc"], text: L10n.t("tips.escape", fallback: "取消输入")),
+            Tip(keys: ["⌥", "…"], text: L10n.t("tips.option", fallback: "输入键盘布局里的符号，比如 ⌥[ 是 “")),
+            Tip(keys: ["⇧", "A–Z"], text: L10n.t("tips.capital", fallback: "没在输入拼音时，直接打出大写字母")),
+        ]
+    }
+
+    var body: some View {
+        Form {
+            Section(L10n.t("tips.section.keys", fallback: "按键")) {
+                ForEach(keyTips) { tip in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        HStack(spacing: 4) {
+                            ForEach(tip.keys, id: \.self) { KeyCap(label: $0) }
+                        }
+                        .frame(width: 104, alignment: .leading)
+                        Text(tip.text)
+                    }
+                }
+            }
+            Section(L10n.t("tips.section.marks", fallback: "候选上的标记")) {
+                mark(Text("首").font(.system(size: 15, weight: .medium)),
+                     L10n.t("tips.mark.lead", fallback: "第一个词大一号：按空格上屏的就是它"))
+                mark(Image(systemName: "sparkle").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.accentColor),
+                     L10n.t("tips.mark.ai", fallback: "AI 推测的读法"))
+                mark(Circle().fill(Color.accentColor).frame(width: 5, height: 5),
+                     L10n.t("tips.mark.typo", fallback: "纠正了手误的候选；开着拼音行时，改过的音节显示为强调色"))
+            }
+            Section(L10n.t("tips.section.learning", fallback: "它会记住")) {
+                Text(L10n.t("tips.learning", fallback: "同一个读音你常选哪个词、某个词后面常接哪个词、选过的 AI 候选，都记在本机，下次直接排在前面。可以在「输入」和「AI 辅助」里清除。"))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func mark(_ symbol: some View, _ text: String) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            symbol.frame(width: 104, alignment: .leading)
+            Text(text)
+        }
+    }
+}
+
+private struct KeyCap: View {
+    let label: String
+
+    var body: some View {
+        Text(label)
+            .font(.system(size: 11, weight: .medium, design: .rounded))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .frame(minWidth: 20)
+            .background(RoundedRectangle(cornerRadius: 4).fill(.quaternary))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3), lineWidth: 0.5))
     }
 }
 

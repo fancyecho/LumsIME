@@ -1,5 +1,7 @@
 #!/bin/zsh
-# Runs unit tests, Rime self-test, custom page_size key probe, and daily evaluation in isolated scratch dirs.
+# Runs unit tests, the Rime self-test, key probes held to golden output, and the daily evaluation
+# held to its floors, in scratch folders. UPDATE_GOLDEN=1 rewrites tests/probes/*.txt instead of
+# comparing (review the diff before committing it).
 set -euo pipefail
 cd "${0:A:h}/.."
 
@@ -15,7 +17,24 @@ trap 'rm -rf "$TMP"' EXIT
 echo "== unit tests & selftest"
 LUMA_USER_DIR="$TMP/u1" "$BIN" --test --selftest 2>/dev/null
 
-echo "== custom page_size=5 key probe"
+# probe <name> <user dir> <args…>: runs a key probe and compares it with tests/probes/<name>.txt.
+probe() {
+  local name=$1 dir=$2; shift 2
+  local out="$TMP/$name.txt" golden="tests/probes/$name.txt"
+  LUMA_USER_DIR="$dir" "$BIN" "$@" 2>/dev/null | grep -v '^deployed' > "$out"
+  if [[ ${UPDATE_GOLDEN:-0} == 1 ]]; then
+    cp "$out" "$golden"
+    echo "   $name: golden updated"
+  elif diff -u "$golden" "$out"; then
+    echo "   $name: matches"
+  else
+    echo "PROBE CHANGED: $name (UPDATE_GOLDEN=1 scripts/test.sh accepts it)" >&2
+    exit 1
+  fi
+}
+
+echo "== key probes"
+probe basics "$TMP/u3" --keys "nihao return shijie esc wo space S+H i 1 haode 2 bksp"
 mkdir -p "$TMP/u2"
 cat > "$TMP/u2/default.custom.yaml" <<'YAML'
 patch:
@@ -23,10 +42,11 @@ patch:
     - schema: rime_ice
   menu/page_size: 5
 YAML
-LUMA_USER_DIR="$TMP/u2" "$BIN" --keys "nihao 1 shijie right space S+H i" 2>/dev/null
-
-echo "== vertical layout key probe"
-LUMA_USER_DIR="$TMP/u2" "$BIN" --layout vertical --keys "nihao space" 2>/dev/null
+probe page5 "$TMP/u2" --keys "nihao 1 shijie right space S+H i"
+probe vertical "$TMP/u2" --layout vertical --keys "nihao space"
 
 echo "== daily sentence eval"
-./scripts/eval_daily.sh
+./scripts/eval_daily.sh | tee "$TMP/eval.txt"
+models=(vendor/models/*.gram(N))
+if (( $#models )); then mode=with; else mode=without; fi  # eval_daily.sh links the model when it's there
+python3 scripts/check_eval.py tests/daily/floors.tsv "$TMP/eval.txt" $mode
