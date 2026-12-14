@@ -134,7 +134,7 @@ patch:
 
 ### 光点、彩蛋与小猫
 
-- **透镜放大**：选中项的那团光像一枚透镜，把它下面的词放大一点，其余的往后退一点；方向键移动时，放大跟着透镜一起滑过去，离开的词缩回，到达的词鼓起。按空格上屏的就是被放大的那个。确认之后，透镜化作一滴玻璃：水滴按弹簧鼓起，把词托向你，词的中间鼓起、笔画像隔着一滴水那样弯过去，它的序号随之退下；十分之一秒后水滴破开，词再鼓一下就消失，同时一圈涟漪从它那里荡开，扫过其余候选词，每个词在波峰经过时弯一下、随后被波带着往外溶解，玻璃和光在后面淡去（Metal 着色器，`Support/Shaders.metal`；按候选框自己的逐帧时钟走，上屏那一刻主线程忙也不会跳帧）。只改变绘制，不改变排版，旁边的词不会被挤动。
+- **透镜放大**：选中项的那团光像一枚透镜，把它下面的词放大一点，其余的往后退一点；方向键移动时，放大跟着透镜一起滑过去，离开的词缩回，到达的词鼓起。按空格上屏的就是被放大的那个。确认之后，候选框像平常一样轻轻淡去。只改变绘制，不改变排版，旁边的词不会被挤动。
 - **看得见的改字**：后面的拼音让前面已经显示的字改对时（「这个家」打到 g 变成「这个价格」），旧字柔和虚化上浮，新字以镜头拉焦（focus-pull）般浮现到位，背后伴随一道跟随当前光效色彩的柔光淡去。
 - **上屏光点**：上屏时，选中框里的光收成一颗光点，沿弧线飞进光标，光标亮一下，再有一道光从光标往回扫过刚写的这句话，然后淡去。开了流光时，光点取那一刻流光的颜色，否则用系统强调色。连续上屏时每一颗都会播完。可在「偏好设置 → 外观」关闭。
 - **彩蛋**：「生日快乐」撒彩纸，「晚安」升起月亮，「爱你」飘出爱心，「加油」脉冲两下，「哈哈哈」光点蹦三下，「谢谢」冒出星光。每种每天最多一次。可在「偏好设置 → 外观」关闭；关掉光点时彩蛋照样播放。
@@ -308,7 +308,7 @@ Measured with `scripts/eval_daily.sh` on 411 everyday clauses in full pinyin: th
 
 ### Light, moments and the cat
 
-- **A magnifying lens**: the light under the chosen word works like a lens, magnifying the word beneath it a little while the rest step back; as the arrows move it, the magnification glides along with it, the word it leaves settling back as the one it reaches swells. The magnified word is the one Space takes. Once a word is chosen, the lens turns to a drop of glass: it swells on a spring, lifting the word towards you, its middle bulging and its strokes bending as they would under a drop of water, while its number steps back. A tenth of a second in, the drop bursts: the word swells once more and is gone, and a ripple runs out from it over the other words, each bending as the crest passes and carried off with it as it dissolves, the glass and the light fading behind (Metal shaders, `Support/Shaders.metal`; stepped on the panel's own frame clock, so a busy moment as the word goes in slows it rather than skipping frames). Only the drawing changes, never the layout, so nothing beside it moves.
+- **A magnifying lens**: the light under the chosen word works like a lens, magnifying the word beneath it a little while the rest step back; as the arrows move it, the magnification glides along with it, the word it leaves settling back as the one it reaches swells. The magnified word is the one Space takes. Once a word is chosen, the panel simply fades away, as it always does. Only the drawing changes, never the layout, so nothing beside it moves.
 - **Corrections you can see**: when more pinyin makes Rime set right a character already on screen (这个家 becomes 这个价格 once g is typed), that character turns over into place with a short stroke of the accent fading under it.
 - **Landing light**: when a word goes in, the light under it gathers into a bead, arcs into the caret, the caret flares, and a glint runs back along what you just wrote before it fades. With 流光 Flow on, the bead takes the flow's colour of the moment; otherwise the system accent. Words committed in quick succession each play to the end. Turn it off with 上屏光点 (Landing Light) in the input menu.
 - **Little moments**: 生日快乐 throws confetti, 晚安 raises a moon, 爱你 floats a heart, 加油 pulses twice, 哈哈哈 makes the light hop, 谢谢 pops sparkles. Each plays at most once a day. Turn them off with 彩蛋 (Little Moments); they still play with the landing light off.
@@ -367,7 +367,7 @@ build/LumaIME.app/Contents/MacOS/LumaIME --playground   # a window you can type 
 build/LumaIME.app/Contents/MacOS/LumaIME --demo         # an automatic demo
 ```
 
-`scripts/make_icon.swift` draws the app and menu-bar icons; `scripts/package.sh` makes `dist/LumaIME.zip` and its signature `LumaIME.zip.sig` for a release (`scripts/sign_release.swift`, with the key at `~/.config/luma/release-signing.key`); `scripts/make_shaders.sh` recompiles `Support/Shaders.metal` into the committed `Support/default.metallib` (it needs Xcode's Metal Toolchain; building doesn't); `LumaIME --preview-lens out.png` draws a word taken from a short bar, frame by frame at 60 Hz; `LumaIME --still --film <dir>` films the real panel, frame by frame, as a word is taken; `LumaIME --measure` times the panel frame by frame as it appears, moves its selection and goes away (missed frames, jumps in a fade); `scripts/eval_typo.sh` measures typo correction (recall on generated typos, and what changes for correctly typed input); `scripts/eval_daily.sh` measures everyday sentences and abbreviations on `tests/daily` (`scripts/fetch_model.sh` downloads the grammar model for it first).
+`scripts/make_icon.swift` draws the app and menu-bar icons; `scripts/package.sh` makes `dist/LumaIME.zip` and its signature `LumaIME.zip.sig` for a release (`scripts/sign_release.swift`, with the key at `~/.config/luma/release-signing.key`); `LumaIME --still --film <dir>` films the real panel, frame by frame, as a word is taken (with `LUMA_FILM_KEYS=124`, as the selection moves right); `LumaIME --measure` times the panel frame by frame as it appears, moves its selection and goes away (missed frames, jumps in a fade); `scripts/eval_typo.sh` measures typo correction (recall on generated typos, and what changes for correctly typed input); `scripts/eval_daily.sh` measures everyday sentences and abbreviations on `tests/daily` (`scripts/fetch_model.sh` downloads the grammar model for it first).
 
 | Path | Purpose |
 |---|---|

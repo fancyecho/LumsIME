@@ -33,8 +33,6 @@ if [[ ! -f build/icons/luma.icns || scripts/make_icon.swift -nt build/icons/luma
   iconutil -c icns build/icons/AppIcon.iconset -o build/icons/luma.icns
 fi
 cp build/icons/luma.icns build/icons/menu.pdf $C/Resources/
-# Shaders, compiled by scripts/make_shaders.sh (which needs the Metal Toolchain; this doesn't).
-cp Support/default.metallib $C/Resources/
 
 mkdir -p $C/Resources/Licenses
 cp LICENSE $C/Resources/Licenses/LumaIME.LICENSE

@@ -45,9 +45,14 @@ final class Playground: NSObject, NSApplicationDelegate {
             // the 中 / A switch (one Shift leaves Chinese; a second, once that toast is gone, returns).
             let toast = LumaSettings.argument("--toast").map { ($0 == "zh" ? [Step.shift, .pause(1.4)] : []) + [.shift, .pause(0.4), .capture] }
             // `--film <dir>` films the panel, frame by frame, as a word is taken (see film).
-            let filming = LumaSettings.argument("--film").map { _ in
-                (ProcessInfo.processInfo.environment["LUMA_FILM_WARM"] != nil ? [Step.type("nihao"), .pause(0.8), .key(49), .pause(1.0)] : []) + [Step.type(LumaSettings.argument("--type") ?? "tianqi"), .pause(1.0), .film(0.55), .key(49), .pause(1.5)]
-            }
+            // LUMA_FILM_KEYS (key codes, comma separated; Space by default) are what it films.
+            let env = ProcessInfo.processInfo.environment
+            let keys = (env["LUMA_FILM_KEYS"] ?? "49").split(separator: ",").compactMap { UInt16($0) }
+            var film: [Step] = env["LUMA_FILM_WARM"] != nil ? [.type("nihao"), .pause(0.8), .key(49), .pause(1.0)] : []
+            film += [.type(LumaSettings.argument("--type") ?? "tianqi"), .pause(1.0), .film(0.3 + 0.25 * Double(keys.count))]
+            for key in keys { film += [.key(key), .pause(0.25)] }
+            film.append(.pause(1.5))
+            let filming: [Step]? = LumaSettings.argument("--film") == nil ? nil : film
             let script = filming ?? toast ?? LumaSettings.argument("--type").map { [Step.type($0), .pause(1.0), .capture] } ?? Self.stillScript
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.play(script) }
         } else if autoplay {
@@ -289,57 +294,3 @@ private struct Backdrop: View {
     }
 }
 
-/// `--preview-lens`: a word taken from a short bar, frame by frame at 60 Hz: its drop of glass
-/// swelling and bursting, the ripple running over the other words (see GlassDrop).
-struct LensPreview: View {
-    static let frames = [0, 2, 4, 6, 7, 8, 10, 12, 14, 17, 20, 24]
-    static let words = ["天气", "天启", "田七", "田契", "田齐", "天"]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Self.frames, id: \.self) { frame in
-                HStack(spacing: 8) {
-                    Text("\(frame * 1000 / 60) ms").font(.system(size: 9).monospacedDigit()).frame(width: 40, alignment: .trailing)
-                    row(time: Double(frame) / 60)
-                }
-            }
-        }
-        .padding(12)
-        .background(Color(white: 0.55))
-    }
-
-    private static let cell = CGSize(width: 62, height: 32), inset: CGFloat = 6
-
-    private func row(time: Double) -> some View {
-        let drop = CommitDrop()
-        drop.index = 0
-        drop.time = time
-        drop.origin = CGPoint(x: Self.inset + Self.cell.width / 2, y: Self.inset + Self.cell.height / 2)
-        drop.reach = Double(Self.cell.width) * Double(Self.words.count - 1) + Double(Self.cell.width) / 2
-        let reveal = 1 - CandidatePanel.FadeCurve.easeInOut.progress(min(1, max(0, time - GlassDrop.fadeDelay) / GlassDrop.fadeTime))
-        return HStack(spacing: 0) {
-            ForEach(Self.words.indices, id: \.self) { i in
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text("\(i + 1)").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-                    Text(Self.words[i]).font(.system(size: 15))
-                        .modifier(DropSwell(drop: drop, index: i, vertical: false))
-                        .modifier(Magnify(lens: 0, index: i, vertical: false))
-                }
-                .frame(width: Self.cell.width, height: Self.cell.height)
-                .modifier(GlassRipple(drop: drop, index: i))
-            }
-        }
-        .foregroundStyle(Color.black)
-        .padding(Self.inset)
-        .background(alignment: .topLeading) {
-            DropLight(drop: drop, index: 0) { level in
-                RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.9 * level))
-                    .frame(width: Self.cell.width, height: Self.cell.height)
-            }
-            .padding(Self.inset)
-        }
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.86).opacity(reveal)))
-        .opacity(0.25 + 0.75 * reveal)
-        .coordinateSpace(.named(PanelRoot.space))
-    }
-}

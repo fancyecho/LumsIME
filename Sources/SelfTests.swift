@@ -1,6 +1,5 @@
 import AppKit
 import CryptoKit
-import Metal
 
 /// Automated unit & regression tests run via `LumaIME --test` (used by `scripts/test.sh` and CI).
 @MainActor
@@ -281,7 +280,7 @@ func runUnitTests() {
     check(Rime.shared.schemaInt("rime_ice", "menu/page_size") == 6, "page size 6 after deploying")
     Rime.shared.customize("default", "menu/page_size", int: 7)
 
-    // 16a. The lens magnifies the word under it, glides it on, and a taken word's drop of glass springs
+    // 16a. The lens magnifies the word under it and glides it on
     typealias M = LensMagnification
     func near(_ a: CGFloat, _ b: Double) -> Bool { abs(Double(a) - b) < 0.0005 }
     check(near(M.scale(lens: 2, index: 2, width: 40, vertical: false), 1.1), "lens: the word under it, a tenth larger")
@@ -290,26 +289,10 @@ func runUnitTests() {
           && near(M.scale(lens: 2.5, index: 3, width: 40, vertical: false), 1.05), "lens: halfway, both half magnified")
     check(near(M.scale(lens: 0, index: 0, width: 120, vertical: false), 1.05), "lens: a long word grows 3 pt a side at most")
     check(near(M.scale(lens: 0, index: 0, width: 120, vertical: true), 1.1), "lens: down the card, room to grow")
-    let rest = GlassDrop.at(0), swollen = GlassDrop.at(GlassDrop.burst), gone = GlassDrop.at(GlassDrop.burst + 0.09)
-    check(rest.scale(growth: GlassDrop.lensGrowth) == CGSize(width: 1, height: 1) && rest.swell == 0 && rest.presence == 1,
-          "glass drop: nothing changes before it starts")
-    check(swollen.swell > 1.05 && swollen.presence == 1, "glass drop: swollen, a little over, whole, as it bursts (got \(swollen.swell))")
-    check(gone.presence == 0 && gone.swell > swollen.swell, "glass drop: bursting, the word swells once more and is gone")
-    check((0...44).allSatisfy { GlassDrop.at(Double($0) / 100).swell * Double(LensWarp.standard.swell) <= 0.36 },
-          "glass drop: never swells past the shader's fold-free bound")
-    let reach = 300.0, trail = reach + GlassDrop.rippleLag + GlassDrop.rippleSoft
-    let radii = (1...40).compactMap { GlassDrop.ripple(at: GlassDrop.burst + Double($0) / 100, reach: reach)?.radius }
-    check(GlassDrop.ripple(at: GlassDrop.burst, reach: reach) == nil, "glass drop: no ripple until it bursts")
-    check(radii.count == 40 && zip(radii, radii.dropFirst()).allSatisfy { $0 <= $1 } && abs(radii.last! - trail) < 0.001,
-          "glass drop: the ripple runs out and past the furthest word")
-    check(GlassDrop.light(at: GlassDrop.burst).level == 1 && GlassDrop.light(at: GlassDrop.burst + 0.2).level == 0,
-          "glass drop: the light holds until the burst, then fades")
-    let shaders = Bundle.main.url(forResource: "default", withExtension: "metallib")
-    check(shaders != nil, "the app carries its shader library")
-    if let shaders, let device = MTLCreateSystemDefaultDevice() {  // a machine without a GPU (some CI) can't open it
-        let names = (try? device.makeLibrary(URL: shaders))?.functionNames ?? []
-        check(names.contains("lensWarp"), "the shader library has the lens (got \(names))")
-    }
+    let stretch = LensStretch.keyframes, top = stretch.firstIndex(of: stretch.max()!)!
+    check(stretch.allSatisfy { $0 >= 1 } && stretch.last == 1
+          && zip(stretch[top...], stretch[top...].dropFirst()).allSatisfy { $0 >= $1 },
+          "lens stretch: drawn out, then back in once, never past its size or out again")
 
     // 16b. Release notes in the reader's language, styled, without the install instructions
     let notes = """

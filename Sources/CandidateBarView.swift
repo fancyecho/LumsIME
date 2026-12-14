@@ -237,7 +237,7 @@ struct CandidateBar: View {
         let hero = index == 0 && model.pageNo == 0
         let revising = hero && !model.revised.isEmpty
         return CandidateCell(item: item, selected: index == model.highlighted, index: index,
-                             lens: Double(model.highlighted), drop: model.drop,
+                             lens: Double(model.highlighted),
                              vertical: model.vertical, glide: glide, moveToken: model.moveToken,
                              revised: hero ? model.revised : [:], reviseProgress: model.reviseProgress,
                              correctionLight: revising && pass == .light ? correctionLight(s, motion) : .clear,
@@ -328,9 +328,7 @@ struct CandidateBar: View {
                         ? (model.moveDirection > 0 ? .bottom : .top)
                         : (model.moveDirection > 0 ? .trailing : .leading)
                     let stretches = animated
-                    DropLight(drop: model.drop, index: model.highlighted) { level in
-                        Lens(size: rect.size, radius: corner, style: s, motion: motion, glowLevel: glowLevel * level)
-                    }
+                    Lens(size: rect.size, radius: corner, style: s, motion: motion, glowLevel: glowLevel)
                         // Drawn out along its way as the selection moves, by SwiftUI's own clock in the
                         // same frame as the glide (see LensStretch).
                         .keyframeAnimator(initialValue: 1.0, trigger: model.moveToken) { lens, stretch in
@@ -379,229 +377,6 @@ struct Magnify: ViewModifier, Animatable {
     }
 }
 
-/// A taken word under its drop of glass (GlassDrop): the glass swells its middle and bends its
-/// edge (LensWarp), springing, spreading a touch wide and drawing up a touch tall, then bursts.
-/// (Apart from Magnify: SwiftUI steps an Animatable modifier on its own and doesn't see the drop
-/// change under it, so this one, read afresh each frame, mustn't be one.)
-struct DropSwell: ViewModifier {
-    let drop: CommitDrop
-    let index: Int
-    let vertical: Bool
-    var glass = LensWarp.standard
-
-    func body(content: Content) -> some View {
-        let _ = FrameProbe.count("swell")
-        let taken = drop.index == index ? GlassDrop.at(drop.time) : .rest
-        let swell = Float(taken.swell)
-        let glass = self.glass, margin = glass.margin, anchor: UnitPoint = vertical ? .leading : .center
-        // The glass reaches a little past the word, so its edge bends the space around it, not the strokes.
-        return content
-            .padding(.horizontal, margin.width)
-            .padding(.vertical, margin.height)
-            .visualEffect { effect, proxy in
-                // The drop lifts the word towards the reader as it swells; a long one no more than 12 pt a side.
-                let width = max(proxy.size.width - 2 * margin.width, 1)
-                let shape = taken.scale(growth: min(GlassDrop.wordGrowth, 24 / width))
-                return effect
-                    .distortionEffect(ShaderLibrary.default.lensWarp(.boundingRect, .float(swell), .float(glass.swell),
-                                                                     .float(glass.rim), .float(glass.roundness)),
-                                      maxSampleOffset: glass.reach, isEnabled: LensWarp.available && swell > 0.001)
-                    .scaleEffect(x: shape.width, y: shape.height, anchor: anchor)
-            }
-            .padding(.horizontal, -margin.width)
-            .padding(.vertical, -margin.height)
-    }
-}
-
-/// The glass lens a taken word is seen through: `lensWarp` in Support/Shaders.metal, compiled
-/// into the app's default.metallib.
-struct LensWarp: Equatable, Sendable {
-    /// How much the middle swells at full strength: by 1 / (1 − swell).
-    var swell: Float
-    /// How hard the rim bends back, gathering in what lies just beyond: from 1 it does.
-    var rim: Float
-    /// How far the glass reaches past the word.
-    var margin: CGSize
-    /// The lens's outline: 2 an ellipse, bending straight strokes like a drop of water; 4 a rounded rectangle.
-    var roundness: Float = 4
-
-    nonisolated static let standard = LensWarp(swell: 0.24, rim: 2, margin: CGSize(width: 10, height: 6), roundness: 2)
-
-    /// How far from its own place the lens may show a point (its rim gathers in what lies just beyond).
-    var reach: CGSize { CGSize(width: margin.width * 2, height: margin.height * 2) }
-
-    /// Without its library (a build without it), a word is taken without the glass.
-    nonisolated static let available = Bundle.main.url(forResource: "default", withExtension: "metallib") != nil
-}
-
-/// A word just taken, while the panel goes: the drop of glass it swells under and the ripple
-/// the drop bursts into (see GlassDrop). CandidatePanel steps `time` a frame at a time with the
-/// panel's fade; only the effects that draw the drop read it, so nothing else is rebuilt.
-@MainActor
-@Observable
-final class CommitDrop {
-    /// The panel entry taken, while the drop runs.
-    var index: Int?
-    /// The middle of the word taken, on the panel's canvas (PanelRoot.space).
-    var origin: CGPoint = .zero
-    /// How far the ripple has to run to have passed the panel's furthest word.
-    var reach: Double = 0
-    /// Seconds since the word was taken.
-    var time: Double = 0
-}
-
-/// A taken word's drop of glass, second by second, as the panel goes. The glass swells over the
-/// word on a spring (ζ 0.55: full by 0.08 s, 13 % over at 0.12 s), lifting it towards the reader
-/// (its number stepping back), spreading a touch wide and then drawing up a touch tall as it
-/// does. A tenth of a second in it bursts: the word swells once more
-/// and is gone, and a ripple runs out from it over the panel's words, quick at first and slowing as
-/// it spreads, each word bending as the crest passes and carried out with it as it dissolves,
-/// while the light under the word fades and the glass of the panel fades behind.
-enum GlassDrop {
-    /// From the word taken to the panel gone.
-    nonisolated static let duration = 0.44
-    /// When the drop bursts and the ripple sets off.
-    nonisolated static let burst = 0.1
-    /// How long the ripple takes to pass the furthest word.
-    nonisolated static let rippleTime = 0.3
-    /// The panel holds whole while the drop swells, then fades for the rest.
-    nonisolated static let fadeDelay = 0.12
-    nonisolated static var fadeTime: Double { duration - fadeDelay }
-    /// How much the light grows with the swell, and the word in it, lifted towards the reader.
-    nonisolated static let lensGrowth = 0.12
-    nonisolated static let wordGrowth = 0.18
-    /// The ripple's crest: how far it bends the words, over how wide a band, and how far behind
-    /// it, over how many points, they dissolve.
-    nonisolated static let rippleBend = 3.0
-    nonisolated static let rippleWidth = 14.0
-    nonisolated static let rippleLag = 6.0
-    nonisolated static let rippleSoft = 50.0
-    /// How far a word is carried out with the ripple as it dissolves.
-    nonisolated static let rippleCarry = 5.0
-
-    struct Shape {
-        /// How far the glass has swelled: 0 to 1, over it as it springs and as it bursts.
-        var swell: Double
-        /// Wider than tall by this much (taller when negative).
-        var stretch: Double
-        /// How much of the word is left: all of it until the drop bursts.
-        var presence: Double
-
-        static let rest = Shape(swell: 0, stretch: 0, presence: 1)
-
-        /// The scale of something on the drop, whose own size grows by `growth` with the swell.
-        func scale(growth: Double) -> CGSize {
-            let grown = 1 + growth * swell
-            return CGSize(width: grown * (1 + stretch), height: grown * (1 - stretch))
-        }
-    }
-
-    nonisolated static func at(_ time: Double) -> Shape {
-        guard time > 0 else { return .rest }
-        let peak = 0.12, damping = 0.55
-        let wd = Double.pi / peak, decay = damping * wd / (1 - damping * damping).squareRoot()
-        let spring = 1 - exp(-decay * time) * (cos(wd * time) + decay / wd * sin(wd * time))
-        let burst = smooth((time - Self.burst) / 0.12)
-        let stretch = 0.06 * exp(-11 * time) * sin(2 * .pi * time / 0.16)
-        return Shape(swell: spring + 0.4 * burst, stretch: stretch, presence: 1 - smooth((time - Self.burst) / 0.09))
-    }
-
-    struct Ripple {
-        var radius: Double
-        var bend: Double
-    }
-
-    /// The ripple at `time`, once the drop has burst: its crest `reach` (plus its own trail) out
-    /// at the end, easing out, and its bend rising quickly and dying away as it spreads.
-    nonisolated static func ripple(at time: Double, reach: Double) -> Ripple? {
-        let u = (time - burst) / rippleTime
-        guard u > 0 else { return nil }
-        let run = min(u, 1)
-        let radius = (1 - (1 - run) * (1 - run)) * (reach + rippleLag + rippleSoft)
-        let bend = rippleBend * pow(1 - run, 1.2) * min(1, u / 0.12)
-        return Ripple(radius: radius, bend: bend)
-    }
-
-    struct Light {
-        var scale: CGSize
-        var level: Double
-        static let rest = Light(scale: CGSize(width: 1, height: 1), level: 1)
-    }
-
-    /// The light under the word: swelling and wobbling with the drop, and fading once it bursts
-    /// (the ripple carries the spreading on; the light stays inside the glass).
-    nonisolated static func light(at time: Double) -> Light {
-        guard time > 0 else { return .rest }
-        return Light(scale: at(time).scale(growth: lensGrowth), level: 1 - smooth((time - burst) / 0.2))
-    }
-
-    /// The taken word's number, gone as the drop reaches its full swell.
-    nonisolated static func labelPresence(at time: Double) -> Double {
-        1 - smooth(time / 0.08)
-    }
-
-    private nonisolated static func smooth(_ x: Double) -> Double {
-        let x = min(max(x, 0), 1)
-        return x * x * (3 - 2 * x)
-    }
-}
-
-/// A cell's share of a taken word's drop (see GlassDrop): the ripple bends it as the crest
-/// passes and dissolves it just behind; the word taken goes its own way, swelling once more as
-/// the drop bursts and fading, the ripple only bending it.
-struct GlassRipple: ViewModifier {
-    let drop: CommitDrop
-    let index: Int
-
-    func body(content: Content) -> some View {
-        let _ = FrameProbe.count("ripple")
-        let taken = drop.index
-        let time = taken == nil ? 0 : drop.time
-        let ripple = GlassDrop.ripple(at: time, reach: drop.reach)
-        let origin = drop.origin, space = PanelRoot.space
-        let own = taken == index
-        let radius = Float(ripple?.radius ?? 0), bend = Float(ripple?.bend ?? 0)
-        let reach = CGFloat(GlassDrop.rippleBend + GlassDrop.rippleCarry + 1)
-        return content
-            .opacity(own ? GlassDrop.at(time).presence : 1)
-            .visualEffect { effect, proxy in
-                let frame = proxy.frame(in: .named(space))
-                let center = CGPoint(x: origin.x - frame.minX, y: origin.y - frame.minY)
-                return effect.layerEffect(
-                    ShaderLibrary.default.glassRipple(.float2(center), .float(radius), .float(bend),
-                                                      .float(Float(GlassDrop.rippleWidth)), .float(Float(GlassDrop.rippleLag)),
-                                                      .float(Float(GlassDrop.rippleSoft)), .float(Float(GlassDrop.rippleCarry)),
-                                                      .float(own ? 0 : 1)),
-                    maxSampleOffset: CGSize(width: reach, height: reach),
-                    isEnabled: LensWarp.available && ripple != nil)
-            }
-    }
-}
-
-/// A taken word's number steps back as its drop of glass lifts the word, so the word has the room.
-struct DropLabel: ViewModifier {
-    let drop: CommitDrop
-    let index: Int
-
-    func body(content: Content) -> some View {
-        content.opacity(drop.index == index ? GlassDrop.labelPresence(at: drop.time) : 1)
-    }
-}
-
-/// The light under a word, with its share of the drop when that word is taken (see
-/// GlassDrop.light): `content` is given how bright the light still is.
-struct DropLight<Content: View>: View {
-    let drop: CommitDrop
-    let index: Int
-    @ViewBuilder let content: (Double) -> Content
-
-    var body: some View {
-        let light = drop.index == index ? GlassDrop.light(at: drop.time) : .rest
-        content(light.level)
-            .scaleEffect(x: light.scale.width, y: light.scale.height)
-    }
-}
-
 /// How much the lens magnifies a word (see Magnify).
 enum LensMagnification {
     nonisolated static let power = 0.1
@@ -616,17 +391,21 @@ enum LensMagnification {
     }
 }
 
-/// The lens's stretch as it sets off for a new word: drawn out over 0.1 s, then settling with a
-/// small damped wobble, 1 + 0.16·e^(−9τ)·cos 16τ, 0.45 s in all. Sampled every 12.5 ms for cubic
-/// keyframes, which follow it to within half a percent of the lens's size (the most at its sharp start).
+/// The lens's stretch as it sets off for a new word: drawn out behind it over 0.1 s, then drawn
+/// back in once, easing, over 0.3 s, 0.4 s in all. It never pulls in past its own size or comes
+/// back: its trailing edge leaves the word behind in one sweep. (It used to settle with a damped
+/// wobble, which swept that edge back over the word it left, twice, and the word's ink, which
+/// answers to the light behind it, flickered as it shrank.) Sampled every 12.5 ms for cubic
+/// keyframes.
 enum LensStretch {
     static let step = 0.0125
-    static let keyframes: [Double] = (1...36).map { i in
-        guard i < 36 else { return 1 }
-        let t = Double(i) * step, rise = 0.1
-        return t < rise
-            ? 1 + 0.16 * (1 - pow(1 - t / rise, 2))
-            : 1 + 0.16 * exp(-(t - rise) * 9) * cos((t - rise) * 16)
+    static let rise = 0.1, settle = 0.3
+    static let keyframes: [Double] = (1...32).map { i in value(at: Double(i) * step) }
+
+    static func value(at t: Double) -> Double {
+        if t < rise { return 1 + 0.16 * (1 - pow(1 - t / rise, 2)) }
+        let u = min(1, (t - rise) / settle)
+        return 1 + 0.16 * (1 - u * u * (3 - 2 * u))
     }
 }
 
@@ -668,8 +447,6 @@ private struct CandidateCell: View {
     /// Its place on the panel, and where the lens is (see Magnify).
     var index = 0
     var lens = 0.0
-    /// A word being taken, and the drop of glass it goes under (see GlassDrop).
-    let drop: CommitDrop
     var vertical = false
     /// When the selection moves within the same list, the words' ink changes on the lens's own
     /// spring, so the new word brightens as the light reaches it instead of before.
@@ -688,16 +465,24 @@ private struct CandidateCell: View {
         // Emoji keep their own colours: drawn as they are, not turned into ink.
         let ink = item.isEmoji ? (pass == .frame ? Color.primary : .clear)
             : pass.ink(selected ? 1 : s.word)
+        // The word the light leaves dims as the light's soft edge goes, not before: dimmed at once
+        // with the light still behind it, it first faded and then, the light gone, stood out
+        // again, a flicker as it shrank.
+        let inkGlide = selected || glide == nil ? glide : .spring(response: 0.42, dampingFraction: 1).delay(0.03)
         HStack(alignment: .firstTextBaseline, spacing: s.labelGap) {
             Text(item.label)
                 .font(s.labelFont)
                 .monospacedDigit()
                 .frame(minWidth: vertical ? 10 : nil, alignment: .trailing)
-                .foregroundStyle(pass.ink(selected ? s.labelSelected : s.label))
-                .modifier(DropLabel(drop: drop, index: index))
+                .foregroundStyle(pass.inkColor())
+                .opacity(pass.inkOpacity(selected ? s.labelSelected : s.label))
+                .animation(inkGlide, value: moveToken)
             Group {
                 if revised.isEmpty {
-                    Text(item.text).font(font).foregroundStyle(ink)
+                    Text(item.text).font(font)
+                        .foregroundStyle(item.isEmoji ? ink : pass.inkColor())
+                        .opacity(item.isEmoji ? 1 : pass.inkOpacity(selected ? 1 : s.word))
+                        .animation(inkGlide, value: moveToken)
                 } else {
                     RevisedWord(text: item.text, revised: revised, progress: reviseProgress, font: font, ink: ink,
                                 light: correctionLight, pass: pass)
@@ -720,7 +505,6 @@ private struct CandidateCell: View {
                     }
                 }
             }
-            .modifier(DropSwell(drop: drop, index: index, vertical: vertical))
             .modifier(Magnify(lens: lens, index: index, vertical: vertical))
             if !item.comment.isEmpty {
                 Text(item.comment)
@@ -734,7 +518,6 @@ private struct CandidateCell: View {
         .lineLimit(1)
         .padding(vertical ? s.verticalCellPadding : s.cellPadding)
         .frame(maxWidth: vertical ? .infinity : nil, maxHeight: vertical ? nil : .infinity, alignment: .leading)
-        .modifier(GlassRipple(drop: drop, index: index))
         .animation(glide, value: moveToken)
     }
 }

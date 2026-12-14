@@ -74,6 +74,12 @@ extension Pass {
         case .dim: .white.opacity(1 - strength)
         }
     }
+
+    /// The same, as a colour that never changes with `strength` and an opacity that does: for
+    /// text whose ink animates, so each frame only changes a layer's opacity rather than drawing
+    /// the glyphs again.
+    func inkColor() -> Color { self == .dim ? .white : ink(1) }
+    func inkOpacity(_ strength: Double) -> Double { self == .dim ? 1 - strength : 1 }
 }
 
 /// Whether 流光 is moving: only while the panel is up and settled on screen, and never under Reduce Motion or Reduce
