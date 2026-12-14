@@ -1,6 +1,7 @@
 import Carbon
 import Cocoa
 import InputMethodKit
+import SwiftUI
 
 let arguments = CommandLine.arguments
 
@@ -79,6 +80,20 @@ if let path = LumaSettings.argument("--install-archive") {
 
 let app = NSApplication.shared
 
+if let path = LumaSettings.argument("--preview-lens") {
+    // Draws words taken through the glass lens, frame by frame at 60 Hz, to a PNG.
+    MainActor.assumeIsolated {
+        let renderer = ImageRenderer(content: LensPreview())
+        renderer.scale = 4
+        if let image = renderer.cgImage {
+            let rep = NSBitmapImageRep(cgImage: image)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            print("wrote \(path) (\(image.width)×\(image.height))")
+        }
+    }
+    exit(0)
+}
+
 if let tab = LumaSettings.argument("--preview-prefs") {
     // Opens Preferences on a tab (appearance, input, ai, tips, updates); with --snapshot <png>,
     // draws the window to a file and quits, to check how it looks.
@@ -100,7 +115,7 @@ if let which = LumaSettings.argument("--preview-update") {
     app.run()
 }
 
-if flag("--playground") || flag("--demo") || flag("--still") {
+if flag("--playground") || flag("--demo") || flag("--still") || flag("--measure") {
     LumaPaths.bootRime(logToStderr: true)
     Rime.shared.start(fullCheck: false, wait: true)
     app.setActivationPolicy(.regular)

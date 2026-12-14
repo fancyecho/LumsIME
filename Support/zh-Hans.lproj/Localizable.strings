@@ -156,7 +156,7 @@
 "tips.option" = "输入键盘布局里的符号，比如 ⌥[ 是 “";
 "tips.capital" = "没在输入拼音时，直接打出大写字母";
 "tips.section.marks" = "候选上的标记";
-"tips.mark.lead" = "第一个词大一号：按空格上屏的就是它";
+"tips.mark.lead" = "透镜下的词会放大一点：按空格上屏的就是它";
 "tips.mark.ai" = "AI 推测的读法";
 "tips.mark.typo" = "纠正了手误的候选；开着拼音行时，改过的音节显示为强调色";
 "tips.section.learning" = "它会记住";

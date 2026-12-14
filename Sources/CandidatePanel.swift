@@ -20,8 +20,6 @@ final class PanelModel {
     var moveToken = 0
     /// Which way the selection last moved: 1 right/down, -1 left/up.
     var moveDirection: CGFloat = 1
-    /// How far the lens is drawn out along its way, 1 at rest.
-    var lensStretch: CGFloat = 1
     var pageNo = 0
     var pageDirection: CGFloat = 1
     var hasPrev = false
@@ -42,9 +40,15 @@ final class PanelModel {
     /// that never comes, and the panel stays up with nothing drawn until it is ordered in again.
     var live = false
     /// How far in the panel has come, 0 to 1: it rises a little and settles as it fades in. Set
-    /// along with the window's fade, frame by frame, never by a SwiftUI animation, so even a
-    /// panel that gets no animation frames is drawn (just a touch small).
+    /// frame by frame with `reveal`, never by a SwiftUI animation, so even a panel that gets no
+    /// animation frames is drawn (just a touch small). Held at 1 under Reduce Motion.
     var entry: CGFloat = 1
+    /// How much of the panel shows, 0 to 1: its fade. The window itself stays fully opaque while
+    /// it's up. Faded as a whole, the window is drawn offscreen and the glass, its tone and the
+    /// ink, which all blend with the page behind, find nothing there to blend with: on a light
+    /// page the panel came up as a grey, shadow-like box before the glass, and went the same way.
+    /// Faded here instead, layer by layer, everything keeps meeting the page as it fades.
+    var reveal: CGFloat = 1
     var flipped = false
     var contentSize: CGSize = .zero {
         didSet { if contentSize != oldValue { onResize?() } }
@@ -58,6 +62,9 @@ final class PanelModel {
     /// change has come, 0 to 1.
     var revised: [Int: Character] = [:]
     var reviseProgress: CGFloat = 1
+    /// A word just taken, while the panel goes: its drop of glass and the ripple it sends over
+    /// the words (see CommitDrop), stepped frame by frame as the panel fades.
+    let drop = CommitDrop()
     /// The cat at the end of the bar, and how far it has peeked up, 0 to 1.
     var companion = LumaSettings.companion
     var catRise: CGFloat = 1
@@ -89,10 +96,12 @@ final class CandidatePanel {
     private var glideWork: DispatchWorkItem?
     private var returnWork: DispatchWorkItem?
     private var liveWork: DispatchWorkItem?
-    private var fadeTimer: Timer?
-    private var stretchTimer: Timer?
-    private var reviseTimer: Timer?
-    private var catTimer: Timer?
+    /// Steps the fade, a correction coming into focus and the cat, one step
+    /// to each frame the display shows (see FrameClock).
+    private lazy var clock = FrameClock(view: window.contentView!)
+    /// Brings an animation to its end if the display never steps it (a window the system is slow
+    /// to show), so nothing is left part way, by track name.
+    private var safeties: [String: DispatchWorkItem] = [:]
     private var drawnCheck: DispatchWorkItem?
     /// The first candidate as last shown, and the keys it was shown for, to tell when a key has
     /// set right characters already on screen.
@@ -116,6 +125,9 @@ final class CandidatePanel {
     private var laneTexts: [String] = []
     /// When the window was last ordered in, so a fresh window gets time to report it's on screen.
     private var orderedIn = Date.distantPast
+
+    /// The window's content view, for FrameProbe's layer check.
+    var contentView: NSView? { window.contentView }
 
     private static func canvasSize(vertical: Bool) -> NSSize {
         vertical ? NSSize(width: 520, height: 480) : NSSize(width: 1280, height: 196)
@@ -201,9 +213,7 @@ final class CandidatePanel {
         glideWork?.cancel()
         returnWork?.cancel()
         liveWork?.cancel()
-        fadeTimer?.invalidate()
-        fadeTimer = nil
-        stopStretch()
+        endTrack("fade")
         stopRevise()
         lander.stop()
         model.visible = false
@@ -211,6 +221,9 @@ final class CandidatePanel {
         model.hovered = nil
         lastDismissed = Date()
         window.orderOut(nil)
+        window.alphaValue = 0
+        setReveal(0)
+        clearCommit()
     }
 
     /// A desktop switch (or a full-screen app coming or going) mid-word used to leave the panel down
@@ -258,6 +271,12 @@ final class CandidatePanel {
     func land(_ text: String, pick: Int?, at caret: NSRect, for owner: AnyObject) {
         flown = nil
         let index = pick ?? model.highlighted
+        // If this takes the panel down, the word swells under a drop of glass that bursts into a
+        // ripple over the words as it goes (see dismiss).
+        if self.owner === owner, model.mode == .candidates, model.visible, model.live, !model.reduceMotion,
+           model.candidates.indices.contains(index) {
+            model.drop.index = index
+        }
         guard self.owner === owner, model.mode == .candidates, model.visible, window.isVisible, !model.reduceMotion,
               text.unicodeScalars.contains(where: { !$0.isASCII }),
               let cell = model.cellFrames[index], model.candidates.indices.contains(index) else { return }
@@ -329,13 +348,13 @@ final class CandidatePanel {
         model.onSelect = onSelect
         model.onPage = onPage
         model.pointerAtUpdate = NSEvent.mouseLocation
+        clearCommit()
         if st.pageNo != model.pageNo {
             model.pageDirection = st.pageNo > model.pageNo ? 1 : -1
             model.hovered = nil
         } else if st.candidates == model.candidates, st.highlighted != model.highlighted, model.visible {
             model.moveDirection = st.highlighted > model.highlighted ? 1 : -1
             model.moveToken &+= 1
-            stretchLens()
         } else if st.candidates != model.candidates {
             model.hovered = nil
         }
@@ -449,16 +468,26 @@ final class CandidatePanel {
                               + "\(plausible(caret) ? "" : " (caret unusable: by the mouse)"), up \(window.isVisible), seen \(window.occlusionState.contains(.visible))")
         if LumaSettings.debugging { checkDrawn(after: 0.35) }
         guard !model.visible || !window.isVisible else { return }
-        if !window.isVisible { fade(to: 0, over: 0) }
+        let fresh = !window.isVisible
+        if fresh {
+            window.alphaValue = 0
+            setReveal(0)
+        }
         window.orderFrontRegardless()
         orderedIn = Date()
         if model.mode == .candidates { peekCat() }
         model.visible = true
-        fade(to: 1, over: model.reduceMotion ? 0 : 0.2)
+        fade(to: 1, over: Self.entryTime, showingWindow: fresh)
         settle()
     }
 
-    private static let settleTime = 0.2
+    private static let entryTime = 0.2
+    /// Going away: a little longer than it was (0.12 s, easing in), easing out, so its last
+    /// frames thin out instead of dropping a third of the panel each.
+    private static let exitTime = 0.16
+    /// Going away with a word: as long as its drop of glass and its ripple last (see GlassDrop).
+    private static let commitExitTime = GlassDrop.duration
+    private static let settleTime = 0.22
 
     private func settle(tries: Int = 0) {
         liveWork?.cancel()
@@ -477,56 +506,116 @@ final class CandidatePanel {
         DispatchQueue.main.asyncAfter(deadline: .now() + (tries == 0 ? Self.settleTime : 0.1), execute: work)
     }
 
-    private func fade(to target: CGFloat, over duration: TimeInterval, easeIn: Bool = false) {
-        fadeTimer?.invalidate()
-        fadeTimer = nil
-        let from = window.alphaValue
-        guard duration > 0, from != target else {
-            window.alphaValue = target
-            model.entry = model.reduceMotion ? 1 : target
-            return
-        }
-        let start = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self, self.fadeTimer === timer else { return timer.invalidate() }
-                let t = min(1, (CACurrentMediaTime() - start) / duration)
-                let eased = easeIn ? t * t : 1 - (1 - t) * (1 - t)
-                self.window.alphaValue = from + (target - from) * eased
-                self.model.entry = self.model.reduceMotion ? 1 : self.window.alphaValue
-                if t >= 1 {
-                    timer.invalidate()
-                    self.fadeTimer = nil
-                }
+    /// Fades the panel (and its rise into place with it) to `target` along `curve` (easing out
+    /// unless a word is being taken), `delay` seconds in, handing `step` the time so far on each
+    /// frame (for what runs with the fade: a taken word's drop of glass). With `showingWindow`, the window, just ordered in, comes up at
+    /// full opacity on the first frame with the panel in it still clear, and the fade starts on
+    /// the next. Each frame shown moves it on by at most a frame and a bit: a frame the main
+    /// thread missed (committing a word, say) makes the fade a touch longer rather than making it
+    /// jump. Faded out, the window goes.
+    private func fade(to target: CGFloat, over duration: TimeInterval, showingWindow: Bool = false,
+                      curve: FadeCurve = .easeOut, after delay: TimeInterval = 0,
+                      step: ((TimeInterval) -> Void)? = nil) {
+        endTrack("fade")
+        let from = showingWindow ? 0 : model.reveal
+        guard showingWindow || (duration > 0 && from != target) else { return land(target) }
+        var windowUp = !showingWindow
+        var last = 0.0, progress = 0.0
+        track("fade", lasting: delay + duration + 0.1, finish: { [weak self] in self?.land(target) }) { [weak self] elapsed in
+            guard let self else { return false }
+            let frame = elapsed - last
+            last = elapsed
+            if !windowUp {
+                self.window.alphaValue = 1
+                windowUp = true
+                return true
             }
+            progress += min(frame, 1.25 / 60)
+            step?(progress)
+            let t = duration > 0 ? min(1, max(0, progress - delay) / duration) : 1
+            guard t < 1 else {
+                self.land(target)
+                return false
+            }
+            self.setReveal(from + (target - from) * curve.progress(t))
+            return true
         }
-        fadeTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
-    private func stretchLens() {
-        stopStretch()
-        guard model.live, !model.reduceMotion else { return }
-        let start = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self, self.stretchTimer === timer else { return timer.invalidate() }
-                let t = CACurrentMediaTime() - start
-                if t >= 0.45 { return self.stopStretch() }
-                let rise = 0.1
-                self.model.lensStretch = t < rise
-                    ? 1 + 0.16 * (1 - pow(1 - t / rise, 2))
-                    : 1 + 0.16 * exp(-(t - rise) * 9) * cos((t - rise) * 16)
+    enum FadeCurve {
+        /// Quick to answer, gentle to land.
+        case easeOut
+        /// Holding at first (while a taken word swells through the glass), gentle to land.
+        case easeInOut
+
+        func progress(_ t: Double) -> Double {
+            switch self {
+            case .easeOut: 1 - (1 - t) * (1 - t)
+            case .easeInOut: t < 0.5 ? 4 * t * t * t : 1 - pow(2 - 2 * t, 3) / 2
             }
         }
-        stretchTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
-    private func stopStretch() {
-        stretchTimer?.invalidate()
-        stretchTimer = nil
-        model.lensStretch = 1
+    private func setReveal(_ reveal: CGFloat) {
+        model.reveal = reveal
+        model.entry = model.reduceMotion ? 1 : reveal
+    }
+
+    /// The fade's end: all the way in, or out and the window gone.
+    private func land(_ reveal: CGFloat) {
+        setReveal(reveal)
+        if reveal > 0 {
+            window.alphaValue = 1
+        } else if !model.visible {
+            window.alphaValue = 0
+            window.orderOut(nil)
+            model.live = false
+            clearCommit()
+        }
+    }
+
+    private func clearCommit() {
+        guard model.drop.index != nil || model.drop.time != 0 else { return }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            model.drop.index = nil
+            model.drop.time = 0
+        }
+    }
+
+    /// Sets the drop off from the middle of the word taken, with a ripple long enough to run past
+    /// the panel's furthest word. False if the word isn't on the panel to set it off from.
+    private func dropFrom(_ index: Int) -> Bool {
+        guard let cell = model.cellFrames[index] else { return false }
+        let origin = CGPoint(x: cell.midX, y: cell.midY)
+        let words = model.cellFrames.values.reduce(cell) { $0.union($1) }
+        let corners = [CGPoint(x: words.minX, y: words.minY), CGPoint(x: words.maxX, y: words.minY),
+                       CGPoint(x: words.minX, y: words.maxY), CGPoint(x: words.maxX, y: words.maxY)]
+        model.drop.origin = origin
+        model.drop.reach = corners.map { hypot($0.x - origin.x, $0.y - origin.y) }.max() ?? 0
+        model.drop.time = 0
+        return true
+    }
+
+    /// Runs `step` on the frame clock as track `name`, making sure `finish` runs if the display
+    /// hasn't stepped it to its end a moment after it should have.
+    private func track(_ name: String, lasting: TimeInterval, finish: @escaping () -> Void,
+                       step: @escaping (Double) -> Bool) {
+        safeties[name]?.cancel()
+        let safety = DispatchWorkItem { [weak self] in
+            guard let self, self.clock.isRunning(name) else { return }
+            self.clock.stop(name)
+            finish()
+        }
+        safeties[name] = safety
+        DispatchQueue.main.asyncAfter(deadline: .now() + lasting + 0.3, execute: safety)
+        clock.run(name, step: step)
+    }
+
+    private func endTrack(_ name: String) {
+        clock.stop(name)
+        safeties.removeValue(forKey: name)?.cancel()
     }
 
     private func noteRevision(_ st: RimeState, continuing: Bool) {
@@ -548,54 +637,44 @@ final class CandidatePanel {
     }
 
     private func startRevise() {
-        reviseTimer?.invalidate()
-        let start = CACurrentMediaTime()
         model.reviseProgress = 0
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self, self.reviseTimer === timer else { return timer.invalidate() }
-                let t = (CACurrentMediaTime() - start) / 0.65
-                if t >= 1 { return self.stopRevise() }
-                self.model.reviseProgress = t
+        track("revise", lasting: 0.65, finish: { [weak self] in self?.stopRevise() }) { [weak self] elapsed in
+            guard let self else { return false }
+            let t = elapsed / 0.65
+            guard t < 1 else {
+                self.stopRevise()
+                return false
             }
+            self.model.reviseProgress = t
+            return true
         }
-        reviseTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func stopRevise() {
-        reviseTimer?.invalidate()
-        reviseTimer = nil
+        endTrack("revise")
         if !model.revised.isEmpty { model.revised = [:] }
         model.reviseProgress = 1
     }
 
     private func peekCat() {
-        catTimer?.invalidate()
-        catTimer = nil
+        endTrack("cat")
         guard model.companion, !model.reduceMotion, Date().timeIntervalSince(lastDismissed) > 6 else {
             model.catRise = 1
             return
         }
         model.catRise = 0
-        let start = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self, self.catTimer === timer else { return timer.invalidate() }
-                let t = (CACurrentMediaTime() - start - 0.28) / 0.42
-                guard t > 0 else { return }
-                if t >= 1 {
-                    timer.invalidate()
-                    self.catTimer = nil
-                    self.model.catRise = 1
-                    return
-                }
-                let c = 1.9, u = t - 1
-                self.model.catRise = 1 + (c + 1) * u * u * u + c * u * u
+        track("cat", lasting: 0.7, finish: { [weak self] in self?.model.catRise = 1 }) { [weak self] elapsed in
+            guard let self else { return false }
+            let t = (elapsed - 0.28) / 0.42
+            guard t > 0 else { return true }
+            guard t < 1 else {
+                self.model.catRise = 1
+                return false
             }
+            let c = 1.9, u = t - 1
+            self.model.catRise = 1 + (c + 1) * u * u * u + c * u * u
+            return true
         }
-        catTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func checkDrawn(after delay: TimeInterval, again: Bool = false) {
@@ -624,21 +703,34 @@ final class CandidatePanel {
 
     private func dismiss() {
         guard model.visible || window.isVisible else { return }
+        let committing = model.drop.index.map { model.live && model.mode == .candidates && dropFrom($0) } ?? false
         liveWork?.cancel()
-        stopStretch()
         stopRevise()
         model.visible = false
-        model.live = false
+        if !committing {
+            clearCommit()
+            model.live = false
+        }
         model.hovered = nil
         lastDismissed = Date()
-        fade(to: 0, over: 0.12, easeIn: true)
+        let exit = committing ? Self.commitExitTime : Self.exitTime
+        if committing {
+            // The drop runs on the fade's own frames (a frame the main thread missed as the word
+            // went in slows it a moment rather than skipping its swell), the panel holding whole
+            // while the drop swells, then fading as the ripple runs.
+            fade(to: 0, over: GlassDrop.fadeTime, curve: .easeInOut, after: GlassDrop.fadeDelay) { [weak self] time in
+                self?.model.drop.time = time
+            }
+        } else {
+            fade(to: 0, over: exit)  // which takes the window down at its end
+        }
         hideWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.model.visible else { return }
-            self.window.orderOut(nil)
+            guard let self, !self.model.visible, self.window.isVisible else { return }
+            self.land(0)
         }
         hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + exit + 0.3, execute: work)
     }
 
     private func plausible(_ caret: NSRect) -> Bool {

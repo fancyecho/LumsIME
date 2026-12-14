@@ -728,8 +728,8 @@ private struct TipsTab: View {
                 }
             }
             Section(L10n.t("tips.section.marks", fallback: "候选上的标记")) {
-                mark(Text("首").font(.system(size: 15, weight: .medium)),
-                     L10n.t("tips.mark.lead", fallback: "第一个词大一号：按空格上屏的就是它"))
+                mark(Text("词").font(.system(size: 16.5)),
+                     L10n.t("tips.mark.lead", fallback: "透镜下的词会放大一点：按空格上屏的就是它"))
                 mark(Image(systemName: "sparkle").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.accentColor),
                      L10n.t("tips.mark.ai", fallback: "AI 推测的读法"))
                 mark(Circle().fill(Color.accentColor).frame(width: 5, height: 5),

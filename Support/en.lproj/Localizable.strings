@@ -156,7 +156,7 @@
 "tips.option" = "Type the keyboard layout's symbol, e.g. ⌥[ gives “";
 "tips.capital" = "Type a capital directly when no pinyin is being typed";
 "tips.section.marks" = "Marks on candidates";
-"tips.mark.lead" = "The first word is a size up: it's the one Space takes";
+"tips.mark.lead" = "The word under the lens is magnified a little: it's the one Space takes";
 "tips.mark.ai" = "A reading suggested by AI";
 "tips.mark.typo" = "A typo correction; with the pinyin line on, the corrected syllables take the accent colour";
 "tips.section.learning" = "What it remembers";

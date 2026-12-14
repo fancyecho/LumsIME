@@ -152,7 +152,8 @@ final class Lander {
 
     private let window: NSPanel
     private let model = Model()
-    private var timer: Timer?
+    /// Steps the landings with the display's frames, timed for when each is shown.
+    private lazy var clock = FrameClock(view: window.contentView!)
 
     init() {
         window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
@@ -184,18 +185,24 @@ final class Lander {
         fit()
         window.alphaValue = 1
         window.orderFrontRegardless()
-        guard timer == nil else { return landing.start }
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self, self.timer === timer else { return timer.invalidate() }
-                let now = CACurrentMediaTime()
-                self.model.landings.removeAll { now - $0.start >= $0.duration }
-                if self.model.landings.isEmpty { return self.stop() }
-                self.model.now = now
+        guard !clock.isRunning("land") else { return landing.start }
+        clock.runShowing("land") { [weak self] shown in
+            guard let self else { return false }
+            self.model.landings.removeAll { shown - $0.start >= $0.duration }
+            guard !self.model.landings.isEmpty else {
+                self.stop()
+                return false
             }
+            self.model.now = shown
+            return true
         }
-        self.timer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        // If the display never steps it, nothing is left in the air.
+        let total = model.landings.map(\.duration).max() ?? 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + total + 0.5) { [weak self] in
+            guard let self, let last = self.model.landings.map({ $0.start + $0.duration }).max(),
+                  CACurrentMediaTime() > last + 0.3 else { return }
+            self.stop()
+        }
         return landing.start
     }
 
@@ -225,8 +232,7 @@ final class Lander {
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
+        clock.stop("land")
         model.landings = []
         window.orderOut(nil)
     }

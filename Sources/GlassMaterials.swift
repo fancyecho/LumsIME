@@ -13,6 +13,7 @@ struct Ink<Content: View>: View {
     @ViewBuilder let content: (Pass) -> Content
 
     var body: some View {
+        let _ = FrameProbe.count("ink")
         let pivot = style.inkPivot, gain = style.inkGain
         ZStack {
             Rectangle().fill(Color(white: style.inkShadow))
@@ -148,8 +149,12 @@ struct GlassPlate: View {
     /// Outside-glass aura strength (zeroed on dismiss and ramped softly on appear so offscreen
     /// window fading never flashes additive halos against transparent pixels).
     var outerGlowLevel: Double = 1
+    /// The drop shadow's strength. It needs nothing from the page, so a window just shown would
+    /// draw it before the glass; brought in after the glass instead, it never leads.
+    var shadowLevel: Double = 1
 
     var body: some View {
+        let _ = FrameProbe.count("plate")
         if style.effect == .flow {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: motion.paused)) { context in
                 plate(time: motion.time(context.date))
@@ -170,7 +175,7 @@ struct GlassPlate: View {
         let sun = LightPool(style: s, light: light, time: time, kind: .sun)
             .animation(anim, value: light)
         return ZStack {
-            GlassBackground(style: s, radius: radius)
+            GlassBackground(style: s, radius: radius, shadowLevel: shadowLevel)
             if s.effect != .off && s.bloom && og > 0.005 {
                 if s.effect == .soft {
                     // Outer moonlight aura via `.lighten`: blooms onto dark pages while staying
@@ -353,6 +358,7 @@ struct LightPool: View {
 struct GlassBackground: View {
     let style: LumenStyle
     let radius: CGFloat
+    var shadowLevel: Double = 1
 
     var body: some View {
         let s = style
@@ -374,6 +380,7 @@ struct GlassBackground: View {
                 .blur(radius: 14)
                 .offset(y: 7)
                 .mask { Outside(shape: shape) }
+                .opacity(min(max(shadowLevel, 0), 1))
             if s.border {
                 shape.strokeBorder(Color.white.opacity(0.7), lineWidth: 1).blendMode(.difference)
             } else {

@@ -132,13 +132,8 @@ struct LumenStyle {
     let cellPadding = EdgeInsets(top: 5, leading: 9, bottom: 6, trailing: 9)
     let verticalCellPadding = EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 14)
     let labelGap: CGFloat = 5
+    /// Every word's size: the one under the lens, the one Space takes, is magnified (see Magnify).
     let wordFont: Font = .system(size: 15)
-    /// The lead word, the one Space takes: slightly larger and firmer, without competing against
-    /// the glowing lens when the highlight moves to another candidate.
-    let heroFont: Font = .system(size: 16, weight: .medium)
-    /// How strongly the lead word takes the ink when the highlight has moved off it: steps back
-    /// cleanly so the highlighted word always remains the single visual focus.
-    let heroIdle: Double = 0.76
     let labelFont: Font = .system(size: 9, weight: .medium)
     let headerFont: Font = .system(size: 10, weight: .medium)
     let headerTracking: CGFloat = 0.8
