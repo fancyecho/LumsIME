@@ -6,8 +6,10 @@ struct RimeCandidateItem: Equatable {
     let label: String
     /// Pinyin of a typo correction (luma_typo.lua marks those comments with "\u{1}").
     var corrected: String? = nil
-    /// Suggested by AI assist rather than (or as well as) the dictionary.
+    /// Suggested by AI assist rather than the dictionary.
     var ai = false
+    /// The dictionary's, and the model came to it as well.
+    var seconded = false
     /// Assembled by Rime's sentence maker rather than found as a word (luma_kind.lua marks
     /// those comments with "\u{2}"): a guess, so an AI suggestion may outrank it.
     var composed = false

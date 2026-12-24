@@ -207,7 +207,7 @@ struct CandidateBar: View {
                             .frame(width: 1, height: s.pt(16))
                             .padding(.horizontal, s.pt(3))
                         if model.laneCompact {
-                            LaneSpark(selected: model.highlighted >= split, style: s, pass: pass)
+                            LaneFold(label: model.candidates[split].label, style: s, pass: pass)
                                 .modifier(CellHit(index: split, model: model, pass: pass))
                         } else {
                             ForEach(Array(model.candidates.enumerated().dropFirst(split)), id: \.offset) { index, item in
@@ -382,10 +382,7 @@ private struct HeaderLine: View {
                 .tracking(s.headerTracking)
                 .lineLimit(1)
             if model.aiPending && model.cat == .off {  // else the cat says so
-                Image(systemName: "sparkle")
-                    .font(.system(size: 8 * s.scale, weight: .semibold))
-                    .foregroundStyle(pass == .frame ? s.accent : .clear)
-                    .symbolEffect(.pulse, options: .repeating, isActive: pass == .frame && model.live && !model.reduceMotion)
+                Waiting(size: 8 * s.scale, color: pass == .frame ? s.accent : .clear, moving: pass == .frame && model.live && !model.reduceMotion)
                     .transition(.opacity)
             }
         }
@@ -414,9 +411,11 @@ private struct CandidateCell: View {
     var body: some View {
         let s = style
         let font = s.wordFont
-        // Emoji keep their own colours: drawn as they are, not turned into ink.
-        let ink = item.isEmoji ? (pass == .frame ? Color.primary : .clear)
-            : pass.ink(selected ? 1 : s.word)
+        // Emoji keep their own colours: drawn as they are, not turned into ink. So does what the model
+        // wrote, in an ink of its own, number and all: that says whose it is, with no sign beside it. Of a
+        // word of Rime's that the model came to as well, the number alone.
+        let own: Color? = item.isEmoji ? .primary : item.ai ? s.accent : nil
+        let ink = own.map { pass == .frame ? $0 : .clear } ?? pass.ink(selected ? 1 : s.word)
         // The word the light leaves dims as the light's soft edge goes, not before: dimmed at once
         // with the light still behind it, it first faded and then, the light gone, stood out
         // again, a flicker as it shrank.
@@ -427,14 +426,14 @@ private struct CandidateCell: View {
                     .font(s.labelFont)
                     .monospacedDigit()
                     .frame(minWidth: vertical ? s.pt(10) : nil, alignment: .trailing)
-                    .foregroundStyle(pass.inkColor())
-                    .opacity(pass.inkOpacity(selected ? s.labelSelected : s.label))
+                    .foregroundStyle(item.ai || item.seconded ? (pass == .frame ? s.accent : .clear) : pass.inkColor())
+                    .opacity(item.ai || item.seconded ? 1 : pass.inkOpacity(selected ? s.labelSelected : s.label))
                     .animation(inkGlide, value: moveToken)
                 Group {
                     if revised.isEmpty {
                         Text(item.text).font(font)
-                            .foregroundStyle(item.isEmoji ? ink : pass.inkColor())
-                            .opacity(item.isEmoji ? 1 : pass.inkOpacity(selected ? 1 : s.word))
+                            .foregroundStyle(own != nil ? ink : pass.inkColor())
+                            .opacity(own != nil ? 1 : pass.inkOpacity(selected ? 1 : s.word))
                             .animation(inkGlide, value: moveToken)
                     } else {
                         RevisedWord(text: item.text, revised: revised, progress: reviseProgress, font: font, ink: ink,
@@ -442,20 +441,12 @@ private struct CandidateCell: View {
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if pass == .frame {
-                        if item.ai {
-                            Image(systemName: "sparkle")
-                                .font(.system(size: 7 * s.scale, weight: .bold))
-                                .foregroundStyle(s.accent)
-                                .opacity(selected ? 1 : 0.8)
-                                .offset(x: s.pt(7), y: 0)
-                        } else if item.corrected != nil {
-                            Circle()
-                                .fill(s.accent)
-                                .frame(width: s.pt(4), height: s.pt(4))
-                                .opacity(selected ? 1 : 0.75)
-                                .offset(x: s.pt(5), y: s.pt(2))
-                        }
+                    if pass == .frame, !item.ai, item.corrected != nil {
+                        Circle()
+                            .fill(s.accent)
+                            .frame(width: s.pt(4), height: s.pt(4))
+                            .opacity(selected ? 1 : 0.75)
+                            .offset(x: s.pt(5), y: s.pt(2))
                     }
                 }
                 if !item.comment.isEmpty {
@@ -598,18 +589,32 @@ private struct CellHit: ViewModifier {
     }
 }
 
-/// The AI lane folded down at the screen's edge: just its spark (8 or Tab still takes it).
-private struct LaneSpark: View {
-    let selected: Bool
+/// Three dots, one after another: the model has been asked.
+struct Waiting: View {
+    let size: CGFloat
+    let color: Color
+    let moving: Bool
+
+    var body: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: size, weight: .bold))
+            .foregroundStyle(color)
+            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: moving)
+    }
+}
+
+/// The AI lane folded down at the screen's edge: just its first number (which still takes it, as Tab does).
+private struct LaneFold: View {
+    let label: String
     let style: LumenStyle
     let pass: Pass
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: style.labelGap) {
-            Image(systemName: "sparkle")
-                .font(.system(size: 11 * style.scale, weight: .bold))
-                .foregroundStyle(pass == .frame ? style.accent : .clear)
+            Text(label).font(style.labelFont).monospacedDigit()
+            Text(verbatim: "⋯").font(style.wordFont)
         }
+        .foregroundStyle(pass == .frame ? style.accent : .clear)
         .fixedSize()
         .padding(style.cellPadding)
     }
@@ -708,10 +713,7 @@ private struct PageMark: View {
     }
 
     private var spark: some View {
-        Image(systemName: "sparkle")
-            .font(.system(size: 9 * style.scale, weight: .semibold))
-            .foregroundStyle(pass == .frame ? style.accent : .clear)
-            .symbolEffect(.pulse, options: .repeating, isActive: pass == .frame && model.live && !model.reduceMotion)
+        Waiting(size: 9 * style.scale, color: pass == .frame ? style.accent : .clear, moving: pass == .frame && model.live && !model.reduceMotion)
     }
 
     @ViewBuilder

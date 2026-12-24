@@ -219,11 +219,12 @@
 /* Settings by style, tips for the line style */
 "prefs.fallback" = "Where the line can't be used";
 "prefs.fallback.desc" = "Some text fields can't say where their text is. Luma uses the bar there by itself.";
-"tips.ai.inline" = "Pick an AI suggestion: the ones marked ✦";
+"tips.ai.inline" = "Pick an AI reading: the ones in the other ink";
 "tips.section.inline" = "Words in the line";
 "tips.inline.pale" = "The paler character is the one being typed: it may still change";
 "tips.inline.held" = "A syllable still being typed stays as letters, and the words before it stay put";
-"tips.inline.rest" = "Pause, and the other readings appear; take one by its number or a click";
+"tips.inline.rest" = "Pause, and the likeliest other readings appear; = shows the ones after";
+"tips.inline.ai" = "In the other ink: a reading suggested by AI";
 "tips.inline.line" = "On a ground that can't take colour, a thin line under the word instead";
 "prefs.section.motion.desc" = "Glow, the cat, the light and the little moments.";
 "prefs.apps.elsewhere" = "%d more not on this Mac";

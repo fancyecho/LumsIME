@@ -219,11 +219,12 @@
 /* Settings by style, tips for 描红 */
 "prefs.fallback" = "描红用不了的地方";
 "prefs.fallback.desc" = "有些输入框说不清字在哪里，那里会自动改用候选栏。";
-"tips.ai.inline" = "选 AI 候选：带 ✦ 的那几个";
+"tips.ai.inline" = "选 AI 的读法：用另一种墨写的";
 "tips.section.inline" = "行里的字";
 "tips.inline.pale" = "淡一点的，是正在打的那个字，还可能变";
 "tips.inline.held" = "音节没打完时先留着字母，前面的字不动";
-"tips.inline.rest" = "手停一下，别的读法才出现；按数字或点一下选它";
+"tips.inline.rest" = "手停一下，别的读法才出现，先列最可能的几个；按 = 看后面的";
+"tips.inline.ai" = "用另一种墨写的，是 AI 的读法";
 "tips.inline.line" = "染不了色的底上，改在字下画一道细线";
 "prefs.section.motion.desc" = "光效、小猫、光点和彩蛋。";
 "prefs.apps.elsewhere" = "还有 %d 个没装在这台 Mac 上";

@@ -10,7 +10,7 @@ TMP=$(mktemp -d)
 LUMA_USER_DIR="$TMP/u" "$BIN" --deploy >/dev/null 2>&1
 fail=0; pids=()
 # (In groups at the same time: each field takes a few seconds of real typing.)
-for group in text-e,text-m,text-ti text-loose,text-d,text-c,text-g,text-w text-la,text-r,field web-t,web-i,web-h web-e,web-s,web-b liar moves random; do
+for group in text-e,text-m,text-ti text-loose,text-d,text-c,text-g,text-w text-la,text-r,field web-t,web-i,web-h web-e,web-s,web-b chat,lined liar moves random; do
   cp -R "$TMP/u" "$TMP/$group"
   LUMA_USER_DIR="$TMP/$group" "$BIN" --inline-check "$OUT" --only $group --style inline "${@:2}" >"$TMP/$group.txt" 2>"$TMP/$group.err" &
   pids+=($!)

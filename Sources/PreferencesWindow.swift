@@ -910,7 +910,7 @@ private struct TipsTab: View {
             Tip(keys: [L10n.t("tips.key.space", fallback: "空格"), "1–9"], text: L10n.t("tips.commit", fallback: "上屏选中的候选 / 对应编号的候选")),
             Tip(keys: ["←", "→"], text: L10n.t("tips.move", fallback: "移动选中项（竖排时用 ↑ ↓）")),
             Tip(keys: ["-", "="], text: L10n.t("tips.page", fallback: "翻页，也可以用 Page Up / Page Down 或点翻页箭头")),
-            Tip(keys: ["⇥", "8 9 0"], text: inline ? L10n.t("tips.ai.inline", fallback: "选 AI 候选：带 ✦ 的那几个")
+            Tip(keys: ["⇥", "8 9 0"], text: inline ? L10n.t("tips.ai.inline", fallback: "选 AI 的读法：用另一种墨写的")
                 : L10n.t("tips.ai", fallback: "选 AI 候选：候选栏最右端、竖线后面的那几个")),
             Tip(keys: ["↩"], text: L10n.t("tips.return", fallback: "把打出的字母原样上屏")),
             Tip(keys: ["esc"], text: L10n.t("tips.escape", fallback: "取消输入")),
@@ -940,7 +940,10 @@ private struct TipsTab: View {
                          L10n.t("tips.inline.held", fallback: "音节没打完时先留着字母，前面的字不动"))
                     mark(HStack(alignment: .top, spacing: 2) { Text(verbatim: "2").font(.system(size: 9, weight: .medium)); Text(verbatim: "越广").font(.system(size: 15)) }
                             .foregroundStyle(.secondary),
-                         L10n.t("tips.inline.rest", fallback: "手停一下，别的读法才出现；按数字或点一下选它"))
+                         L10n.t("tips.inline.rest", fallback: "手停一下，别的读法才出现，先列最可能的几个；按 = 看后面的"))
+                    mark(HStack(alignment: .top, spacing: 2) { Text(verbatim: "8").font(.system(size: 9, weight: .medium)); Text(verbatim: "实践").font(.system(size: 15)) }
+                            .foregroundStyle(Color(cgColor: LumaSettings.ink.hue.other.color(scheme == .dark ? .dark : .light, sure: 1))),
+                         L10n.t("tips.inline.ai", fallback: "用另一种墨写的，是 AI 的读法"))
                     mark(Text(verbatim: "月光").font(.system(size: 15)).overlay(alignment: .bottom) { Rectangle().fill(tint(1)).frame(height: 1.5).offset(y: 2) },
                          L10n.t("tips.inline.line", fallback: "染不了色的底上，改在字下画一道细线"))
                 }
@@ -948,7 +951,8 @@ private struct TipsTab: View {
                 Section(L10n.t("tips.section.marks", fallback: "候选上的标记")) {
                     mark(Text("词").font(.system(size: 16.5)),
                          L10n.t("tips.mark.lead", fallback: "透镜下的词会放大一点：按空格上屏的就是它"))
-                    mark(Image(systemName: "sparkle").font(.system(size: 9, weight: .bold)).foregroundStyle(LumenStyle.accent),
+                    mark(HStack(alignment: .firstTextBaseline, spacing: 3) { Text(verbatim: "8").font(.system(size: 9, weight: .medium)); Text(verbatim: "实践").font(.system(size: 15)) }
+                            .foregroundStyle(LumenStyle.accent),
                          L10n.t("tips.mark.ai", fallback: "AI 推测的读法"))
                     mark(Circle().fill(LumenStyle.accent).frame(width: 5, height: 5),
                          L10n.t("tips.mark.typo", fallback: "纠正了手误的候选；显示拼音时，改过的音节也是这个颜色"))

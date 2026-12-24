@@ -45,7 +45,7 @@ struct InlinePreview: View {
                     Text(verbatim: "月光").foregroundStyle(Color(cgColor: ink.hue.color(side, sure: 1))).background(dark ? Color(white: 0.115) : .white)
                         .mask(alignment: .trailing) { GeometryReader { g in Rectangle().frame(width: g.size.width * (1 - written)).frame(maxWidth: .infinity, alignment: .trailing) } }
                 }
-            HStack(alignment: .firstTextBaseline, spacing: 13) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
                 ForEach([("2", "越广"), ("3", "月")], id: \.0) { label, word in
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text(verbatim: label).font(.system(size: 10, weight: .medium)).baselineOffset(6)

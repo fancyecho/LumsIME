@@ -16,9 +16,16 @@ final class InlineComposer {
     private var reader = InlineReader()
     private var text = "", line = InlineLine(), page = RimeState()
     private var pick: ((InlineNotes.Entry) -> Void)?
+    /// Where the model's readings begin among the candidates, and whether it has been or will be asked.
+    private var lane = Int.max, awaits = false
+    /// Which few of the candidates stand beside the word, and how many such screens there are.
+    private var screen = 0, screens = 1
     /// Where the caret was before the word began, and the window it was in.
     private var start: NSRect?, window: PageWindow?
     private var geometry: InlineGeometry?, em: CGFloat?
+    /// What there is to show has changed since it was last drawn. (Where the text can't be foreseen, as when
+    /// it's centred, it's drawn once the field has answered, even if that's what it answered before.)
+    private var undrawn = false
     /// The field has shown at least once in this word that it can do it.
     private var proven = false
     private var size: CGFloat?
@@ -49,7 +56,9 @@ final class InlineComposer {
     /// few later. Until then the colour goes by what's known already.
     static let patience: [Double] = [0.016, 0.04, 0.09, 0.19]
 
-    enum Cause { case type, delete, choose }
+    /// `same`: nothing was typed; there's news of the candidates (the model's), which mustn't pass for the
+    /// hand having rested.
+    enum Cause { case type, delete, choose, same }
 
     /// A word is about to begin. `caret` is where, asked before anything is put in the line; nil when
     /// something has just been written, and the field can't have caught up.
@@ -66,12 +75,17 @@ final class InlineComposer {
     }
 
     /// Shows the state of the input: the word in the line, now; the rest once the hand rests.
-    func show(_ st: RimeState, page: RimeState, lead: String?, whole: Bool = false, cause: Cause, pick: @escaping (InlineNotes.Entry) -> Void) {
+    func show(_ st: RimeState, page: RimeState, lead: String?, whole: Bool = false, lane: Int = .max, awaits: Bool = false, cause: Cause, pick: @escaping (InlineNotes.Entry) -> Void) {
         guard let sink else { return }
-        self.pick = pick
-        self.page = page
+        // Another page is seen from its beginning, or gone back to, from its end.
+        if page.input != self.page.input { screen = 0 } else if page.pageNo != self.page.pageNo { screen = page.pageNo > self.page.pageNo ? 0 : .max }
+        (self.pick, self.page, self.lane, self.awaits) = (pick, page, lane, awaits)
         let now = CACurrentMediaTime(), gap = now - lastKey, wasSettled = settled
         switch cause {
+        case .same:
+            // What's new shows with the rest, or beside it if that's up already.
+            if settled { draw() }
+            return
         case .choose:
             settled = true
         case .type, .delete:
@@ -82,6 +96,7 @@ final class InlineComposer {
         }
         line = reader.read(st, lead: lead, whole: whole, settled: settled)
         text = line.text
+        undrawn = true
         mark()
         if !settled { InlineSurface.shared.notes(nil, for: self) }
         foresee()
@@ -93,6 +108,7 @@ final class InlineComposer {
                 guard let self else { return }
                 self.line = self.reader.read(st, lead: lead, whole: whole, settled: false, holds: false)
                 self.text = self.line.text
+                self.undrawn = true
                 self.mark()
                 self.foresee()
                 self.again(0)
@@ -109,6 +125,23 @@ final class InlineComposer {
         }
         resting = rest
         DispatchQueue.main.asyncAfter(deadline: .now() + (cause == .delete ? 0.11 : Self.pause(gaps)), execute: rest)
+    }
+
+    /// Shows the next few of the candidates (or the ones before), if there are more on this page. Asked for
+    /// before the hand has rested, they come at once, from the first.
+    func turn(_ way: Int) -> Bool {
+        guard sink != nil, geometry != nil, page.candidates.count > 1 else { return false }
+        guard settled else {
+            guard way > 0 else { return false }
+            resting?.cancel()
+            settled = true
+            restated?()
+            return true
+        }
+        guard (0..<screens).contains(screen + way) else { return false }
+        screen += way
+        draw()
+        return true
     }
 
     /// The hand rests when it waits clearly longer than it does between syllables.
@@ -176,7 +209,7 @@ final class InlineComposer {
             learn(found)
             if found.sure { proven = true }
             moved = false
-            if fresh { draw() }
+            if fresh || undrawn { draw() }
             watch()
             // The first answer may still be about the text as it was a moment ago: look again.
             if attempt == 0 { again(1) }
@@ -206,8 +239,16 @@ final class InlineComposer {
         sink.setMarked(NSAttributedString(string: text, attributes: sink.plainAttributes()), caret: line.caret ?? text.utf16.count)
     }
 
-    /// Remembers the type seen here, for the next word's first character.
+    /// Remembers the type seen here, for the next word's first character; and where the line ends, when
+    /// the word has gone over the end of it.
     private func learn(_ found: InlineGeometry) {
+        if let window, found.sure, !full, found.source == .asked || found.source == .edges, let first = found.runs.first?.rect {
+            if let second = found.runs.dropFirst().first?.rect, second.midY < first.midY, second.minX < first.maxX {
+                InlineMargins.shared.learn(app: app, window: window.frame, left: second.minX, right: first.maxX, em: found.em)
+            } else if let start, first.midY < start.midY - start.height * 0.6, first.minX < start.minX {
+                InlineMargins.shared.learn(app: app, window: window.frame, left: first.minX, right: start.minX, em: found.em)
+            }
+        }
         guard let start, let line = found.runs.first?.rect, found.source != .travelled else { return }
         slides = abs(line.minX - start.minX) > 2.5
         guard found.sure, found.measured, !slides, abs(line.midY - start.midY) < start.height / 2, text.allSatisfy(\.isHan) else { return }
@@ -238,6 +279,7 @@ final class InlineComposer {
 
     private func draw() {
         guard let sink, let geometry else { return }
+        undrawn = false
         // (Some fields only say where they are once something is being composed, or have been moved.)
         if window == nil { window = sink.pageWindow(at: CGPoint(x: geometry.end.minX + 1, y: geometry.end.midY)) }
         let surface = InlineSurface.shared, hue = LumaSettings.ink.hue
@@ -245,7 +287,7 @@ final class InlineComposer {
         var tints: [InlineSurface.Tint] = [], at = begins
         for piece in line.pieces {
             let n = piece.text.utf16.count
-            tints += geometry.rects(at..<(at + n), in: text).map { .init(rect: $0, sure: piece.sure) }
+            tints += geometry.rects(at..<(at + n), in: text).map { .init(rect: $0, sure: piece.sure, lined: sink.underlines) }
             at += n
         }
         tints = seen(tints, geometry)
@@ -263,14 +305,17 @@ final class InlineComposer {
         }
         surface.tint(tints, hue: hue, for: self)
 
-        let size = typeSize(geometry), end = standing(geometry.end, size), room = (window?.frame ?? .infinite).intersection(screen(geometry.end))
+        let size = typeSize(geometry), end = standing(geometry.end, size, as: geometry.runs.map(\.rect.height).min() ?? 0), room = (window?.frame ?? .infinite).intersection(screen(geometry.end))
         if settled {
             let more = (back: page.pageNo > 0, on: !page.isLastPage)
-            let list = page.candidates.map { InlineNotes.Reading(text: $0.text, label: $0.label, ai: $0.ai) }
+            let list = page.candidates.enumerated().map { InlineNotes.Reading(text: $1.text, label: $1.label, other: $1.ai, seconded: $1.seconded, lane: $0 >= lane) }
             let lineStart = geometry.rects(begins..<text.utf16.count, in: text).last?.minX ?? geometry.end.minX
-            let notes = InlineNotes.readings(list, chosen: page.highlighted, more: more, end: end, lineStart: lineStart, size: size,
-                                             follows: after == .writing || full, alone: after == .nothing || after == .unknown,
-                                             next: after == .writing || after == .newLine ? sink.nextLine() : nil, room: room, pick: { [weak self] in self?.pick?($0) })
+            LumaSettings.trace("notes: end \(end), line \(geometry.end), size \(size), em \(geometry.em)")
+            let place = InlineNotes.Place(end: end, lineStart: lineStart, size: size, follows: after == .writing || full, alone: after == .nothing || after == .unknown,
+                                          next: after == .writing || after == .newLine ? sink.nextLine() : nil, room: room,
+                                          edge: window.flatMap { InlineMargins.shared.edge(app: app, window: $0.frame, x: end.maxX, em: geometry.em) })
+            let notes = InlineNotes.readings(list, chosen: page.highlighted, screen: screen, more: more, awaits: awaits, at: place, pick: { [weak self] in self?.pick?($0) })
+            (screen, screens) = (notes?.screen ?? 0, notes?.screens ?? 1)
             surface.notes(notes, rise: true, for: self)
         } else if !line.letters.isEmpty, after.clear, !full, geometry.end.maxX + size * 3 < room.maxX {
             surface.notes(.letters(line.letters, beside: end, size: size), for: self)
@@ -281,7 +326,10 @@ final class InlineComposer {
 
     /// The part of the line the characters themselves stand in: with lines set far apart, a field gives
     /// the whole space of the line, and the characters are at its foot.
-    private func standing(_ line: NSRect, _ size: CGFloat) -> NSRect {
+    /// (Of a word over two lines, some fields give the one as the characters' place and the other as the
+    /// line's: `shortest` is the characters'.)
+    private func standing(_ line: NSRect, _ size: CGFloat, as shortest: CGFloat) -> NSRect {
+        if shortest > size, line.height > shortest * 1.15 { return NSRect(x: line.minX, y: line.minY, width: line.width, height: shortest) }
         let own = size * 1.4
         return line.height > own * 1.15 ? NSRect(x: line.minX, y: line.minY, width: line.width, height: own) : line
     }
@@ -321,11 +369,14 @@ final class InlineComposer {
     /// How long the page has to have been still for the word to be coloured again.
     private static let calm = 0.1
 
+    /// (The fields of a check are off screen: what the user scrolls meanwhile isn't theirs.)
+    private static let listens = !CommandLine.arguments.contains("--inline-check")
+
     /// The colour lies in a window of its own, so when the page moves under it, it has to go at once: the
     /// moment something scrolls or is dragged, or the window is elsewhere; and by asking, a few times a
     /// second, for anything else.
     private func watch() {
-        if monitor == nil {
+        if monitor == nil, Self.listens {
             monitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseDragged]) { [weak self] _ in
                 MainActor.assumeIsolated { self?.pageMoved() }
             }
@@ -341,6 +392,7 @@ final class InlineComposer {
         movedAt = CACurrentMediaTime()
         guard !moved else { return }
         moved = true
+        LumaSettings.trace("moved: known \(geometry.runs.map(\.rect)) \(geometry.source)")
         if geometry.source != .travelled { (start, first, claim) = (nil, nil, nil) }
         InlineSurface.shared.clear(for: self)
     }

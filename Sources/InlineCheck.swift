@@ -47,18 +47,23 @@ final class InlineCheck {
                 after(0.05) { [self] in
                     field.photograph("\(folder)/\(one.name)-1.png")
                     after(1.0) { [self] in
-                        let face = engine.face, shown = field.marked, inked = InlineSurface.shared.inked
+                        let face = engine.face, shown = field.marked, inked = InlineSurface.shared.inked, noted = InlineSurface.shared.noted
                         field.photograph("\(folder)/\(one.name)-2.png")
+                        if one.name == "chat-short" {
+                            InlineSurface.shared.point(at: .word(1))
+                            field.photograph("\(folder)/\(one.name)-pointed.png")
+                            InlineSurface.shared.point(at: nil)
+                        }
                         press(" ", engine)
                         after(0.03) { [self] in
                             field.photograph("\(folder)/\(one.name)-3.png")
                             after(0.45) { [self] in
                                 field.photograph("\(folder)/\(one.name)-4.png")
                                 let inserted = field.inserted, left = InlineSurface.shared.isUp
-                                // In the line stands exactly what Space writes, coloured, and nothing stays behind.
-                                let right = face == one.expects && !inserted.isEmpty && (face == .bar || shown == inserted && inked) && !left
+                                // In the line stands exactly what Space writes, coloured, with the other readings by it, and nothing stays behind.
+                                let right = face == one.expects && !inserted.isEmpty && (face == .bar || shown == inserted && inked && noted) && !left
                                 if !right { failures += 1 }
-                                rows.append("\(right ? "ok  " : "BAD ") \(one.name.padding(toLength: 22, withPad: " ", startingAt: 0)) \(face.rawValue)\(face == one.expects ? "" : " (expected \(one.expects.rawValue))")  line [\(shown)] wrote [\(inserted)]\(left ? " LEFT BEHIND" : "")\(face == .inline && !inked ? " NOT COLOURED" : "")\(field.remarks)  \(String(format: "%.1f ms a key, slowest %.1f", times.sorted()[times.count / 2], times.max() ?? 0))")
+                                rows.append("\(right ? "ok  " : "BAD ") \(one.name.padding(toLength: 22, withPad: " ", startingAt: 0)) \(face.rawValue)\(face == one.expects ? "" : " (expected \(one.expects.rawValue))")  line [\(shown)] wrote [\(inserted)]\(left ? " LEFT BEHIND" : "")\(face == .inline && !inked ? " NOT COLOURED" : "")\(face == .inline && !noted ? " NO OTHER READINGS" : "")\(field.remarks)  \(String(format: "%.1f ms a key, slowest %.1f", times.sorted()[times.count / 2], times.max() ?? 0))")
                                 times = []
                                 engine.close()
                                 field.close()
@@ -182,8 +187,18 @@ final class InlineCheck {
                 TextViewField(before: before, after: after, size: size, lines: lines, multiple: multiple, paper: paper, ink: ink, align: align, width: width)
             }
         }
-        func web(_ name: String, _ html: String, expects: LumaStyle = .inline) -> Case {
-            Case(name: name, expects: expects) { WebField(html) }
+        func web(_ name: String, _ html: String, expects: LumaStyle = .inline, keys: String = "yueguang") -> Case {
+            Case(name: name, expects: expects, keys: keys) { WebField(html) }
+        }
+        /// A chat box as the assistants have them: a send button at its right, inside the border, and
+        /// something else of the window beyond it.
+        func chat(_ name: String, _ before: String, keys: String, dark: Bool = false) -> Case {
+            web(name, """
+            <style>body{background:\(dark ? "#1f1f1e" : "#fff");color:\(dark ? "#eceae4" : "#1a1a19")} .b{position:relative;width:432px;border:1px solid \(dark ? "#4a4946" : "#d3d1cb");border-radius:22px;\
+            padding:11px 54px 11px 16px;font:15px/22px -apple-system;box-shadow:0 2px 14px rgba(0,0,0,.07)} .s{position:absolute;right:8px;bottom:8px;width:28px;height:28px;border-radius:9px;background:#be6649} \
+            .l{position:absolute;left:560px;top:0;width:1px;height:170px;background:\(dark ? "#3a3936" : "#dddbd6")}</style>
+            <div class=b><div id=e contenteditable style='outline:0'>\(before)</div><div class=s></div></div><div class=l></div><script>\(edit)</script>
+            """, keys: keys)
         }
         let edit = "function f(){const e=document.querySelector('#e');e.focus();const s=getSelection(),r=document.createRange(),t=document.querySelector('#at')||e;r.selectNodeContents(t);r.collapse(false);s.removeAllRanges();s.addRange(r)}"
         let box = "function f(){const e=document.querySelector('#e');e.focus();const n=e.dataset.at?+e.dataset.at:e.value.length;e.setSelectionRange(n,n)}"
@@ -212,6 +227,19 @@ final class InlineCheck {
             web("web-title", "<h1 id=e contenteditable style='outline:0;text-align:center;font:600 40px/1.3 -apple-system'>昨晚的</h1><script>\(edit)</script>"),
             web("web-scaled", "<div style='transform:scale(1.35);transform-origin:0 0;width:420px'><div id=e contenteditable style='outline:0;font:15px/1.7 -apple-system'>昨晚的</div></div><script>\(edit)</script>"),
             web("web-bold-serif", "<div id=e contenteditable style='outline:0;font:700 22px/2.2 Songti SC'>昨晚的</div><script>\(edit)</script>"),
+            chat("chat-long", "设计", keys: "xianxingdaishushiheshi"),
+            chat("chat-short", "明天下午三点开会，记得带上", keys: "yueguang"),
+            chat("chat-dark", "昨晚的", keys: "shijian", dark: true),
+            // = before the hand has rested brings the first few at once; again, the next few.
+            chat("chat-more", "昨晚的", keys: "yueguang=="),
+            // The first word goes over the end of the line, which tells where the line ends; by the second it's known.
+            chat("chat-edge", "这件事我想了很久，还是觉得应该先把原来的方案做完再", keys: "shuozhejianshiqing"),
+            chat("chat-near", "这件事我想了很久，还是觉得应该先把", keys: "yueguang"),
+            chat("chat-late", "这件事我想了很久，还是觉得应该先把原来的", keys: "yueguang"),
+            // With the line Chromium draws under text being composed, where it draws it.
+            Case(name: "lined", expects: .inline) {
+                WebField("<div id=e contenteditable style='outline:0;font:15px/22px -apple-system'>昨晚的</div><div style='position:absolute;left:69px;top:45px;width:30px;height:1px;background:#1a1a19'></div><script>\(edit)</script>", lined: true)
+            },
             // An editor that paints its own page and keeps the real field out of sight.
             web("web-hidden-off", "<canvas width=500 height=80 style='background:#eee'></canvas><textarea id=e style='position:fixed;left:-5000px;top:0;width:300px'></textarea><script>\(box)</script>", expects: .bar),
             Case(name: "liar-caret-only", expects: .inline) { LiarField(.caretOnly) },
@@ -231,12 +259,14 @@ class CheckField: TextSink {
     static let corner = NSPoint(x: -9000, y: 300)
     let window: NSWindow
     private(set) var marked = "", inserted = ""
+    var underlines: Bool { false }
     var remarks = ""
 
     init(size: NSSize) {
         window = OffscreenWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.backgroundColor = .white
+        window.appearance = NSAppearance(named: .aqua)  // (whatever the Mac is set to: the pictures are compared)
     }
 
     /// A field in a window that's already there.
@@ -491,11 +521,26 @@ private final class TextFieldField: CheckField {
 private final class WebField: CheckField {
     private let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 620, height: 170))
     private let html: String
+    private let lined: Bool
+    override var underlines: Bool { lined }
     override var client: NSTextInputClient? { web as Any as? NSTextInputClient }
     override var sets: Double { 0.016 }
 
-    init(_ html: String) {
+    /// (Chromium's characters stand in a taller place than WebKit's: 22 points for type of 15.)
+    override func inlineAnswers(_ text: String, start: NSRect?, window: NSRect?) -> InlineAnswers {
+        var answers = super.inlineAnswers(text, start: start, window: window)
+        guard lined else { return answers }
+        answers.edges = answers.edges.map { edge in
+            var edge = edge
+            if edge.rect.height > 0 { (edge.rect.origin.y, edge.rect.size.height) = (edge.rect.minY - 3, edge.rect.height + 5) }
+            return edge
+        }
+        return answers
+    }
+
+    init(_ html: String, lined: Bool = false) {
         self.html = html
+        self.lined = lined
         super.init(size: NSSize(width: 620, height: 170))
         window.contentView = web
     }

@@ -255,6 +255,7 @@ private final class ClientSink: TextSink {
 
     func pageWindow(at point: CGPoint) -> PageWindow? { PageWindow.at(point, of: client.bundleIdentifier()) }
     var slack: CGFloat { draws.slack }
+    var underlines: Bool { draws.underlines }
 
     func following() -> InlineFollowing { page.following() }
     func nextLine() -> NSRect? { page.nextLine() }

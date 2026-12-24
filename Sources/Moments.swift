@@ -764,8 +764,8 @@ struct CatView: View {
             }
             if thinking {
                 // Pale above and deep below, so it shows on dark glass as well as light.
-                Image(systemName: "sparkle")
-                    .font(.system(size: 8, weight: .bold))
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 7.5, weight: .bold))
                     .foregroundStyle(LinearGradient(colors: [Color(hex: 0xC4CFFF), accent], startPoint: .top, endPoint: .bottom))
                     .shadow(color: accent.opacity(0.8), radius: 2)
                     .opacity(0.6 + 0.4 * sin(time * 4))

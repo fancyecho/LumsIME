@@ -17,11 +17,15 @@ protocol PageClient {
     /// Makes sure that what it's asked next is asked of the field, not answered from before. False when
     /// that can't be done.
     func refresh() -> Bool
+    /// What else is told of a character, by name, for the log.
+    func extras(at index: Int) -> String
     /// Whether `rect` comes back a line too high (see `IMKPageClient`); nil before that's known.
     var lifted: Bool? { get nonmutating set }
 }
 
 extension PageClient {
+    func extras(at index: Int) -> String { "" }
+
     /// Asks where the text being composed stands.
     func inlineAnswers(_ text: String, start: NSRect?, window: NSRect?) -> InlineAnswers {
         var answers = InlineAnswers(start: start, window: window, screens: NSScreen.screens.map(\.frame))
@@ -116,6 +120,7 @@ extension PageClient {
             let ((r, covered), t) = timed { rect(of: asked) }
             parts.append("rect[\(show(asked))] \(show(r)) covers \(show(covered)) \(t)")
         }
+        parts.append("extras \(extras(at: 0))")
         for i in 0...length { let ((r, font), t) = timed { line(at: i) }; parts.append("line[\(i)] \(show(r)) font \(font?.pointSize ?? 0) \(t)") }
         return parts.joined(separator: "\n    ")
     }
@@ -165,6 +170,12 @@ struct IMKPageClient: PageClient {
         return (rect, attributes?.values.lazy.compactMap { $0 as? NSFont }.first)
     }
     func text(in range: NSRange) -> String? { client.attributedSubstring(from: range)?.string }
+    /// (Not the type's name, which says something of the page.)
+    func extras(at index: Int) -> String {
+        var rect = NSRect.zero
+        return (client.attributes(forCharacterIndex: index, lineHeightRectangle: &rect) ?? [:]).filter { !($0.value is NSFont) }
+            .map { "\($0.key)=\($0.value)" }.sorted().joined(separator: " ")
+    }
 }
 
 /// What InputMethodKit keeps of a field's answers, and how to make it ask again. (Where it can't be told,
@@ -231,6 +242,10 @@ enum TextEngine {
         case .system: return 0
         }
     }
+
+    /// Whether it draws a line under text being composed whatever it's asked for, along the bottom of the
+    /// characters' place. (Gecko draws one as well, but higher, where the letters come down to it.)
+    var underlines: Bool { self == .chromium }
 
     /// Whether the size of type it tells is the size it draws with: Chromium and Gecko always say 12.
     var tellsType: Bool { self == .system }

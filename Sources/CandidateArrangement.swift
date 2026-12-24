@@ -33,7 +33,7 @@ enum CandidateArrangement {
         var pageSize = 7
     }
 
-    /// Readings among the first few candidates are in plain sight: they get a ✦, not a lane entry.
+    /// Readings among the first few candidates are in plain sight: they are marked there, not given a lane entry.
     static let inSight = 3
     static let maxLaneItems = 3
     static let digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
@@ -49,7 +49,10 @@ enum CandidateArrangement {
     ///   4. otherwise Rime's own first choice.
     /// Everything else stays in Rime's order. The model's other readings, and every reading that
     /// arrives while the candidates are up, go to the lane at the end of the bar, where they push
-    /// nothing aside; a reading Rime already has just gains its ✦ where it stands.
+    /// nothing aside; a reading Rime already has is just marked where it stands.
+    ///
+    /// A first choice of Rime's own making that the model's has taken the place of goes to the end: nothing
+    /// is likelier to be wrong, and it's as long as the whole input.
     static func arrange(_ page: Page, suggestions: AISuggestions?, habit: Int?) -> (list: [Entry], lane: [Entry]) {
         let order = page.texts.indices.map(Entry.rime)
         guard page.pageNo == 0, page.caretAtEnd, !page.texts.isEmpty else { return (order, []) }
@@ -70,7 +73,11 @@ enum CandidateArrangement {
             leader = .rime(habit)
         }
 
-        let list = Array(([leader] + order.filter { $0 != leader }).prefix(page.pageSize))
+        var rest = order.filter { $0 != leader }
+        if page.firstComposed, leader != .rime(0), let s = suggestions, readings.first == leader, s.atHand {
+            rest = Array(rest.dropFirst().prefix(page.pageSize - 2)) + [.rime(0)]
+        }
+        let list = Array(([leader] + rest).prefix(page.pageSize))
         let lane = readings.enumerated().compactMap { k, entry -> Entry? in
             guard entry != leader else { return nil }
             if let at = list.firstIndex(of: entry), at < inSight { return nil }

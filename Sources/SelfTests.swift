@@ -220,7 +220,7 @@ func runUnitTests() {
     check(A.arrange(page, suggestions: ai(["新词"], atHand: true, remembered: true), habit: 1).list.first == .ai(0),
           "arrange: a remembered AI pick leads, over a habit")
     let late = A.arrange(page, suggestions: ai(["时间", "新词"]), habit: nil)
-    check(late.list == identity && late.lane == [.ai(1)], "arrange: a late answer moves nothing; a reading in sight only gets ✦")
+    check(late.list == identity && late.lane == [.ai(1)], "arrange: a late answer moves nothing; a reading in sight is only marked")
     check(A.arrange(page, suggestions: ai(["事件"]), habit: nil).lane == [.ai(0)], "arrange: a reading out of sight joins the lane")
     check(A.arrange(page, suggestions: ai(["时间"], atHand: true, sure: true, context: true), habit: nil).list.first == .rime(2),
           "arrange: a sure answer at hand, with context, leads")
@@ -230,6 +230,8 @@ func runUnitTests() {
     composed.firstComposed = true
     check(A.arrange(composed, suggestions: ai(["时间"], atHand: true), habit: nil).list.first == .rime(2),
           "arrange: an answer at hand leads over a phrase Rime pieced together")
+    check(A.arrange(composed, suggestions: ai(["新词"], atHand: true), habit: nil).list == [.ai(0), .rime(1), .rime(2), .rime(3), .rime(0)],
+          "arrange: which goes to the end then")
     check(A.arrange(page, suggestions: ai(["时间"], atHand: true, sure: true, context: true), habit: 1).list.first == .rime(1),
           "arrange: a habit leads over the model's guess")
     var later = page
@@ -534,5 +536,40 @@ private func inlineTests(_ check: (@autoclosure () -> Bool, String) -> Void) {
     check(reader.read(state("yg", "y g"), lead: "一个", settled: false).text == "yg", "line: an abbreviation shows its letters while typing")
     check(reader.read(state("hello", "hello"), lead: nil, settled: false).text.replacingOccurrences(of: " ", with: "") == "hello", "line: no candidates, the letters")
     check(abs(InlineComposer.hold([0.1, 0.1, 0.1]) - 0.16) < 0.001 && InlineComposer.hold([0.4, 0.5, 0.6]) == 0.28, "hold: about a key's time")
+    // The notes beside it
+    check(InlineNotes.brief("越广", beside: "月光") == "越广", "notes: a short one is whole")
+    check(InlineNotes.brief("线性代数是何时", beside: "线性代数是合适") == "⋯是何时", "notes: a long one, where it differs (got \(InlineNotes.brief("线性代数是何时", beside: "线性代数是合适")))")
+    check(InlineNotes.brief("我们明天早上去开会", beside: "我们明天下午去开会") == "⋯天早上去⋯", "notes: in the middle (got \(InlineNotes.brief("我们明天早上去开会", beside: "我们明天下午去开会")))")
+    check(InlineNotes.brief("今天下午三点", beside: "今天下午") == "⋯三点", "notes: one that goes on, what it adds")
+    check(InlineNotes.brief("线性代数", beside: "线性代数是合适") == "线性代数", "notes: one that takes only the beginning, whole")
+    func screens(_ widths: [CGFloat], lane: Int? = nil, room: CGFloat, reserve: CGFloat = 0) -> [[Int]] {
+        InlineNotes.screens(widths, lane: lane ?? widths.count, gap: 10, room: room, reserve: reserve, turning: 10)
+    }
+    check(screens([30, 30, 30, 30, 30, 30], room: 400) == [[0, 1, 2, 3], [4, 5]], "notes: four at a time at most")
+    check(screens([30, 30, 30, 30], room: 125) == [[0, 1, 2], [3]], "notes: no more than there's room for")
+    check(screens([300, 30], room: 100) == [[0], [1]], "notes: one always shows")
+    let waiting = screens([30, 30, 30, 30], room: 160, reserve: 50), told = screens([30, 30, 30, 30, 40, 40], lane: 4, room: 160, reserve: 50)
+    check(waiting[0] == [0, 1] && told[0] == [0, 1, 4], "notes: the model's readings come where their place was kept (got \(waiting) \(told))")
+    check(told.flatMap { $0 }.sorted() == Array(0..<6), "notes: and every reading is on some screen")
+    let place = InlineNotes.Place(end: NSRect(x: 100, y: 500, width: 30, height: 20), lineStart: 100, size: 15, alone: true, room: NSRect(x: 0, y: 0, width: 900, height: 900), edge: 330)
+    let list = ["月光", "越广", "月谷", "月骨", "越", "月", "约"].enumerated().map { InlineNotes.Reading(text: $1, label: "\($0 + 1)") }
+    let near = InlineNotes.readings(list, chosen: 0, more: (false, false), at: place, pick: { _ in })!
+    check(near.zones.allSatisfy { near.frame.minX + $0.rect.maxX < 345 } && near.screens > 1, "notes: they stay inside the field")
+    check(near.marks.contains { $0.text == "›" } && !near.marks.contains { $0.text == "‹" }, "notes: an arrow only where there's more")
+    let after = InlineNotes.readings(list, chosen: 0, screen: 1, more: (false, false), at: place, pick: { _ in })!
+    check(after.marks.contains { $0.text == "‹" } && Set(after.marks.map(\.text)).isDisjoint(with: ["越广"]), "notes: and the next few after them")
+    check(InlineNotes.readings(list, chosen: 6, more: (false, false), at: place, pick: { _ in })!.marks.contains { $0.text == "约" }, "notes: the chosen one is always in sight")
+    var crowded = place
+    crowded.edge = 180
+    check(InlineNotes.readings(list, chosen: 0, more: (false, false), at: crowded, pick: { _ in })!.frame.maxY < 490, "notes: with no room left on the line, below the field")
+    let margins = InlineMargins(defaults: nil), wide = NSRect(x: 50, y: 0, width: 800, height: 600)
+    check(margins.edge(app: "a", window: wide, x: 200, em: 15) == nil, "margins: not known before a line has been seen to end")
+    margins.learn(app: "a", window: wide, left: 100, right: 500, em: 15)
+    margins.learn(app: "a", window: wide.offsetBy(dx: 70, dy: 0), left: 170, right: 580, em: 15)
+    check(margins.edge(app: "a", window: wide, x: 200, em: 15) == 510, "margins: the furthest seen, wherever the window is")
+    check(margins.edge(app: "a", window: wide, x: 700, em: 15) == nil && margins.edge(app: "b", window: wide, x: 200, em: 15) == nil, "margins: of that field and that app")
+    margins.learn(app: "a", window: wide, left: 100, right: 400, em: 15)
+    check(margins.edge(app: "a", window: wide, x: 200, em: 15) == 400, "margins: a page laid out afresh is learned afresh")
+
     check(InlineComposer.pause([0.1, 0.1, 0.1]) == 0.34 && InlineComposer.pause([0.4, 0.5, 0.6]) == 0.76, "rest: never sooner than a third of a second, never late")
 }

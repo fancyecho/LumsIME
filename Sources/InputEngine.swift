@@ -25,6 +25,8 @@ protocol TextSink: AnyObject {
     func fontSize() -> CGFloat?
     /// How far past its answers the last character may reach.
     var slack: CGFloat { get }
+    /// It draws a line of its own under text being composed.
+    var underlines: Bool { get }
     /// Attributes that leave the composed text as plain as the rest.
     func plainAttributes() -> [NSAttributedString.Key: Any]
     /// All it answers, in numbers, for the log.
@@ -41,6 +43,7 @@ extension TextSink {
     func nextLine() -> NSRect? { nil }
     func fontSize() -> CGFloat? { nil }
     var slack: CGFloat { 0 }
+    var underlines: Bool { false }
     func plainAttributes() -> [NSAttributedString.Key: Any] { markedAttributes() }
     func inventory(length: Int) -> String { "" }
 }
@@ -249,6 +252,10 @@ final class InputEngine {
                 pick = nil
             }
         }
+        // 描红 shows a page of candidates a few at a time: the keys that turn pages go through those first.
+        if face == .inline, composing, flags.isDisjoint(with: [.command, .control, .option, .shift]), let way = Self.turning(sym), inline.turn(way) {
+            return true
+        }
         if flags.isDisjoint(with: [.command, .control, .option]), let handled = routeAroundArrangement(sym, before) {
             return handled
         }
@@ -305,6 +312,7 @@ final class InputEngine {
 
     func turnPage(_ delta: Int) {
         guard ensureSession(), delta != 0 else { return }
+        if face == .inline, inline.turn(delta) { return }
         let sym: Int32 = delta > 0 ? 0xff56 : 0xff55  // Page_Down / Page_Up
         _ = Rime.shared.processKey(session, sym, 0)
         refresh()
@@ -459,6 +467,7 @@ final class InputEngine {
     /// What this key did to the input, as 描红 needs to know it.
     private func effect(_ st: RimeState) -> InlineComposer.Cause {
         defer { lastInput = st.input }
+        if cause == .same { return .same }
         if cause == .choose || st.pageNo > 0 || highlightTouched { return .choose }
         if st.input == lastInput { return .choose }
         return st.input.count < lastInput.count ? .delete : .type
@@ -555,18 +564,19 @@ final class InputEngine {
             case .rime(let i): item = st.candidates[i]
             case .ai(let k): item = RimeCandidateItem(text: suggestions!.texts[k], comment: "", label: "", ai: true)
             }
-            // The ✦ goes on a reading once: in the lane if it's there, else where it stands.
-            if n < laneStart, suggestions?.texts.contains(item.text) == true, !laneTexts.contains(item.text) { item.ai = true }
+            // The model's agreeing shows on a reading once: in the lane if it's there, else where it stands.
+            // Not on the first, which is the one to be taken anyway and has been looked at already.
+            if n > 0, n < laneStart, case .rime = entry, suggestions?.texts.contains(item.text) == true, !laneTexts.contains(item.text) { item.seconded = true }
             let label = CandidateArrangement.label(at: n, laneStart: laneStart, laneKeys: currentLaneKeys, pageLabels: pageLabels)
             return RimeCandidateItem(text: item.text, comment: item.comment, label: label,
-                                     corrected: item.corrected, ai: item.ai, composed: item.composed)
+                                     corrected: item.corrected, ai: item.ai, seconded: item.seconded, composed: item.composed)
         }
         page.highlighted = aiHighlight.flatMap { entries.firstIndex(of: .ai($0)) }
             ?? entries.firstIndex(of: .rime(highlighted)) ?? 0
         if face == .inline {
             // (Highlighting another candidate changes what Rime has in the line.)
             inline.show(Rime.shared.state(session), page: page, lead: page.candidates[safe: page.highlighted]?.text,
-                        whole: aiHighlight != nil, cause: effect(st)) { [weak self] entry in
+                        whole: aiHighlight != nil, lane: laneStart, awaits: assistPinyin != nil && suggestions?.atHand != true, cause: effect(st)) { [weak self] entry in
                 switch entry {
                 case .word(let index): self?.choose(index)
                 case .page(let delta): self?.turnPage(delta)
@@ -593,6 +603,15 @@ final class InputEngine {
     /// The character a printable keysym types.
     private static func character(_ sym: Int32) -> String? {
         (0x21...0x7e).contains(sym) ? String(UnicodeScalar(UInt8(sym))) : nil
+    }
+
+    /// Which way a key turns the pages: - and =, Page Up and Page Down.
+    private static func turning(_ sym: Int32) -> Int? {
+        switch sym {
+        case 0x3d, 0xff56: return 1
+        case 0x2d, 0xff55: return -1
+        default: return nil
+        }
     }
 
     /// While the page is arranged differently from Rime's, select keys pick by the panel's
@@ -697,13 +716,20 @@ final class InputEngine {
             try? await Task.sleep(for: .milliseconds(pinyin.count < 4 ? 500 : 300))
             guard !Task.isCancelled, let self else { return }
             self.assistPending = true
-            self.showPanel(Rime.shared.state(self.session))
+            self.showNews()
             let answer = try? await AIAssist.shared.suggest(pinyin, hints: hints, picked: remembered, context: context)
             guard !Task.isCancelled, self.assistPinyin == pinyin else { return }
             self.assistPending = false
             if let answer { self.take(answer, for: pinyin, atHand: false) }
-            self.showPanel(Rime.shared.state(self.session))
+            self.showNews()
         }
+    }
+
+    /// Shows the same candidates with what the model has to say about them.
+    private func showNews() {
+        cause = .same
+        showPanel(Rime.shared.state(session))
+        cause = .type
     }
 
     private func take(_ answer: AIAnswer, for pinyin: String, atHand: Bool) {

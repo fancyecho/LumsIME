@@ -71,10 +71,12 @@ enum PageLayers {
 
     /// 朱 or 蓝, the two inks the proofs of woodblock books were pulled in, before the black.
     /// On a light page the ink is lightened up to `light`, on a dark one darkened down to `dark`.
-    struct Hue {
+    struct Hue: Equatable {
         let light: SIMD3<Double>, dark: SIMD3<Double>
         static let red = Hue(light: [226, 61, 32], dark: [255, 122, 96])
         static let blue = Hue(light: [38, 92, 178], dark: [128, 178, 255])
+        /// The one that isn't in use, for notes that aren't Luma's own.
+        var other: Hue { self == .red ? .blue : .red }
 
         /// `sure` below 1 is paler: toward white paper, or toward a dark page.
         func color(_ side: Side, sure: Double) -> CGColor {
@@ -155,23 +157,37 @@ enum PageLayers {
     /// Clears a strip of the page, whatever its colour, for notes to stand on: blur what's there,
     /// keep the lighter of the two (the darker on a dark page), and again, wider each time. The
     /// letters wash out and the paper stays exactly as it was. `fade` softens its near end; the far one is always soft.
-    static func paper(_ frame: CGRect, fade: CGFloat) -> [CALayer] {
+    /// `soft` fades its top and bottom too, so it cuts nothing it lies over in a straight line.
+    static func paper(_ frame: CGRect, fade: CGFloat, soft: CGFloat = 0, radii: [Double] = [3, 4, 6, 8, 10, 12]) -> [CALayer] {
         Side.allCases.flatMap { way in
-            [3.0, 4, 6, 8, 10, 12].map { radius in
+            radii.map { radius in
                 let pass = backdrop(frame, [blur(radius)], blend: way == .light ? "lightenBlendMode" : "darkenBlendMode")
                 let shown = side(way, CGRect(origin: .zero, size: frame.size))
-                shown.mask = ends(CGRect(origin: .zero, size: frame.size), fade)
+                let within = ends(CGRect(origin: .zero, size: frame.size), fade, far: min(24, max(fade, soft > 0 ? 0 : 8)))
+                if soft > 0 {
+                    let rows = CAGradientLayer(), k = min(0.5, soft / max(frame.height, 1))
+                    rows.frame = CGRect(origin: .zero, size: frame.size)
+                    rows.colors = [CGColor.clear, CGColor.black, CGColor.black, CGColor.clear]
+                    rows.locations = [0, NSNumber(value: k), NSNumber(value: 1 - k), 1]
+                    within.mask = rows
+                }
+                shown.mask = within
                 pass.mask = shown
                 return pass
             }
         }
     }
 
-    static func ends(_ frame: CGRect, _ fade: CGFloat) -> CAGradientLayer {
+    /// Takes a thin line off the page along `frame`: the one Chromium draws under text being composed,
+    /// whatever it's asked for, at the very bottom of the characters' own place and clear of them.
+    /// (A narrow blur several times over: a wide one brings in the characters just above.)
+    static func unlined(_ frame: CGRect) -> [CALayer] { paper(frame, fade: 0.25, soft: 0.1, radii: [1.2, 1.2, 1.5, 1.5, 2, 2]) }
+
+    static func ends(_ frame: CGRect, _ fade: CGFloat, far beyond: CGFloat = 24) -> CAGradientLayer {
         let g = CAGradientLayer()
         g.frame = frame
         (g.startPoint, g.endPoint) = (CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5))
-        let k = min(0.5, fade / max(frame.width, 1)), far = min(0.5, max(fade, 24) / max(frame.width, 1))
+        let k = min(0.5, fade / max(frame.width, 1)), far = min(0.5, beyond / max(frame.width, 1))
         g.colors = [CGColor.clear, CGColor.black, CGColor.black, CGColor.clear]
         g.locations = [0, NSNumber(value: k), NSNumber(value: 1 - far), 1]
         return g

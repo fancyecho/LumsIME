@@ -27,7 +27,7 @@ Luma 基于 [librime](https://github.com/rime/librime) 引擎与 [雾凇拼音 r
 
 选中的词下面有一小片亮起的玻璃，跟着选中项滑动；按 Shift 切换中 / 英时，它在「中」与「A」之间滑过。
 
-**描红**（在输入法菜单或「设置 → 外观 → 样式」里切换，默认仍是候选栏）：没有框。字先用朱墨写在你正写的这一行里，用的就是那里的字体；空格一按，墨从左往右压过去，变成黑字。正在打的那个字淡一些，表示还可能变；手停下来，别的读法才像小注一样出现在旁边。墨色可选朱或蓝。
+**描红**（在输入法菜单或「设置 → 外观 → 样式」里切换，默认仍是候选栏）：没有框。字先用朱墨写在你正写的这一行里，用的就是那里的字体；空格一按，墨从左往右压过去，变成黑字。正在打的那个字淡一些，表示还可能变；手停下来，别的读法才像小注一样出现在旁边：先列最可能的几个，每个都写全，不出输入框；按 `=` 看后面的，按 `-` 回来。长句只写不一样的那几个字。AI 的读法用另一种墨写。墨色可选朱或蓝。
 
 | 浅色 | 深色 |
 |---|---|
@@ -164,7 +164,7 @@ Rime 会记住同一个读音你常选哪个词。Luma 再多记一层：你在�
 
 词库跟不上的新词——网络流行语、专业术语、产品和人名——可以交给大语言模型推测。打字停顿约 0.3 秒后，Luma 把正在输入的拼音、本地候选和光标前的上文发给所选模型；模型最多给出 3 个读法，读音相近时也不会只剩一个。请求在后台进行，不会让打字等待，拼音变了就丢弃过时的回复。
 
-**候选不会跳。** 回复到达时，候选栏里已经显示的词一个都不挪：模型的读法（最多 3 个）一起排在候选栏最右端，用竖线隔开，编号固定是 **8、9、0**（每页 7 个候选，所以不会和前面冲突；改了每页候选数就用剩下的数字键），Tab 也能上屏第一个；已经排在前三位的读法不重复显示，只在原处加上 ✦。等待回复时，翻页箭头的位置上会探出一只小猫（关掉小猫时是一颗闪烁的 ✦）。用方向键选词或翻页后，这一批候选也不再变动。
+**候选不会跳。** 回复到达时，候选栏里已经显示的词一个都不挪：模型的读法（最多 3 个）一起排在候选栏最右端，用竖线隔开，编号固定是 **8、9、0**（每页 7 个候选，所以不会和前面冲突；改了每页候选数就用剩下的数字键），Tab 也能上屏第一个；已经排在前三位的读法不重复显示，只在原处把编号换成蓝色。AI 的读法没有图标，编号和字都用蓝墨写，像套印本里另一位批注的人。等待回复时，翻页箭头的位置上会探出一只小猫（关掉小猫时是三个小点）。用方向键选词或翻页后，这一批候选也不再变动。
 
 **排在第一位的**只由按键那一刻已经知道的事决定，依次是：你以前为这段拼音选过的 AI 候选（前面没有上文时）、你的接字习惯、同样上文下已经问过的模型首选——当 Rime 的第一位只是临时拼凑的词组（比如把 daishuyuzishi 拼成「带属于姿势」），或者模型根据上文判断它有把握时——否则是 Rime 自己的第一位。所以第一次遇到「代数余子式」要按 8，选过一次以后它就直接排第一。排第一的候选会被选中，空格直接上屏。
 
@@ -234,7 +234,7 @@ A small patch of brighter glass marks the chosen word and glides along with it; 
 
 Candidates run **across** or **down**, at four **text sizes** (15, 18, 21 and 24 points; the whole bar scales with its words). At the top of Settings → Appearance is a real bar, on a light page and a dark one at once, so every change shows as you make it.
 
-**In the line** (描红; switch in the input menu or Settings → Appearance → Style; the candidate bar stays the default): no bar at all. The word stands in the line you're writing, in its own typeface, in red; Space runs the ink over it and it's black. The character being typed is paler, because it may still change; when your hand rests, the other readings appear beside it like notes. Red or blue ink.
+**In the line** (描红; switch in the input menu or Settings → Appearance → Style; the candidate bar stays the default): no bar at all. The word stands in the line you're writing, in its own typeface, in red; Space runs the ink over it and it's black. The character being typed is paler, because it may still change; when your hand rests, the other readings appear beside it like notes: the likeliest few, each whole and inside the field, with `=` for the ones after and `-` to go back. Of a long sentence only what differs is written out. AI readings are in the other ink. Red or blue ink.
 
 **What's written stays put.** Halfway through a syllable the engine often reads the words before it differently too: on the way through `xianzai`, 现在 turns into 闲杂 for one key. So a syllable still being typed stays as letters, and the words before it wait until it's whole. Over 411 everyday sentences, those in which a character changed and changed back fell from 58% to 20% (`--steady tests/daily/daily.tsv` measures it).
 
@@ -350,7 +350,7 @@ Rime remembers which word you usually mean by a reading. Luma adds what came jus
 
 For words a dictionary can't keep up with (new slang, technical terms, product names and people), Luma can ask a language model. After a pause of about 0.3 s in typing, it sends the pinyin being typed, the local candidates and the text before the caret to the model you chose. The model gives up to three readings, so a near-homophone never leaves you with only one. Requests run in the background and never hold up typing, and replies for pinyin you've since changed are dropped.
 
-**Candidates never jump.** When a reply arrives, nothing already on the bar moves: a reading already among the first three candidates just gains a ✦ where it stands, and the model's readings (up to three) join together at the right end of the bar, past a thin divider, always numbered **8, 9 and 0** (a page holds 7 candidates, so they never clash; with another page size they take the digits left over); Tab takes the first too. While the model thinks, the cat peeks up where the page arrows are (or a ✦ pulses there, with the cat off). Once you move the highlight or turn the page, the candidates stay put.
+**Candidates never jump.** When a reply arrives, nothing already on the bar moves: a reading already among the first three candidates just has its number turn blue where it stands (AI readings carry no icon: they are written in blue ink, number and all, like a second commentator in a book printed in two colours), and the model's readings (up to three) join together at the right end of the bar, past a thin divider, always numbered **8, 9 and 0** (a page holds 7 candidates, so they never clash; with another page size they take the digits left over); Tab takes the first too. While the model thinks, the cat peeks up where the page arrows are (or three dots do, with the cat off). Once you move the highlight or turn the page, the candidates stay put.
 
 **What comes first** is decided only by what's known the moment you press a key, in order: an AI candidate you picked for this pinyin before (when there's no text before the caret), your word habits, the model's first reading, if it was asked before with the same text before the caret, when Rime only assembled its own first choice from pieces (the way daishuyuzishi becomes 带属于姿势) or the model was sure of it from the text before, and otherwise Rime's own first choice. The first entry is highlighted, so Space takes it. So the first time 代数余子式 comes up you press 8; once you have, it comes first.
 
