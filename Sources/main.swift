@@ -13,7 +13,7 @@ if flag("--register") {
     exit(0)
 }
 
-if flag("--deploy") || flag("--selftest") || flag("--test") || flag("--eval") || flag("--keys") {
+if flag("--deploy") || flag("--selftest") || flag("--test") || flag("--eval") || flag("--steady") || flag("--keys") {
     LumaPaths.bootRime(logToStderr: true)
     let started = Date()
     Rime.shared.start(fullCheck: true, wait: true)
@@ -22,6 +22,7 @@ if flag("--deploy") || flag("--selftest") || flag("--test") || flag("--eval") ||
     if flag("--test") { MainActor.assumeIsolated { runUnitTests() } }
     if let keys = LumaSettings.argument("--keys") { MainActor.assumeIsolated { probeKeys(keys) } }
     if let path = LumaSettings.argument("--eval") { evaluate(path) }
+    if let path = LumaSettings.argument("--steady") { steadiness(path) }
     exit(0)
 }
 
@@ -221,6 +222,48 @@ func evaluate(_ path: String) {
     }
     let count = groups.values.reduce(0) { $0 + $1.n }
     print(String(format: "avg %.1fms, slowest %.1fms", total / Double(max(count, 1)), slowest))
+}
+
+/// Types the sentences of an `--eval` file key by key and reports how still 描红's line stays: how
+/// often a character is rewritten that has another after it, and how often one is changed and changed
+/// back. `--no-hold` measures it without InlineReader keeping them; `--verbose` shows every line.
+func steadiness(_ path: String) {
+    guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { print("cannot read \(path)"); return }
+    let rime = Rime.shared, session = rime.createSession(), holds = !flag("--no-hold")
+    var sentences = 0, keys = 0, rewritten = 0, unsteady = 0, returned = 0, held = 0, unlike = 0
+    for line in text.split(separator: "\n") where !line.hasPrefix("#") {
+        let fields = line.split(separator: "\t").map(String.init)
+        guard fields.count > 1, !(fields.count > 2 && fields[2].hasPrefix("abbrev")) else { continue }
+        rime.clearComposition(session)
+        var reader = InlineReader(), was: [Character] = [], seen: [Int: [Character]] = [:], moves = 0, back = false, shown = InlineLine(), lead = "", trail: [String] = []
+        for scalar in fields[0].unicodeScalars {
+            _ = rime.processKey(session, Int32(scalar.value), 0)
+            let st = rime.state(session)
+            lead = st.candidates.indices.contains(st.highlighted) ? st.candidates[st.highlighted].text : ""
+            shown = reader.read(st, lead: lead, settled: false, holds: holds)
+            let words = shown.text.filter(\.isHan)
+            let stands = Array(words), both = min(was.count, stands.count)
+            if (0..<both).contains(where: { was[$0] != stands[$0] && $0 < was.count - 1 && $0 < stands.count - 1 }) { moves += 1 }
+            for (i, character) in stands.enumerated() where seen[i]?.last != character {
+                if seen[i]?.contains(character) == true { back = true }
+                seen[i, default: []].append(character)
+            }
+            was = stands
+            keys += 1
+            held += shown.held ? 1 : 0
+            trail.append(shown.text)
+        }
+        sentences += 1
+        rewritten += moves
+        unsteady += moves > 0 ? 1 : 0
+        returned += back ? 1 : 0
+        unlike += shown.held ? 1 : 0
+        if flag("--verbose") { print("\(moves)\t\(trail.joined(separator: " "))") }
+    }
+    rime.destroy(session)
+    func share(_ a: Int, _ n: Int) -> String { String(format: "%.1f%%", Double(a) * 100 / Double(max(n, 1))) }
+    print("sentences\trewrites each\trewritten\tthere and back\tkeys held\theld at the end")
+    print("\(sentences)\t\(String(format: "%.2f", Double(rewritten) / Double(max(sentences, 1))))\t\(share(unsteady, sentences))\t\(share(returned, sentences))\t\(share(held, keys))\t\(share(unlike, sentences))")
 }
 
 /// Feeds a key sequence through InputEngine and prints what reaches the text field, e.g.

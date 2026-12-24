@@ -58,7 +58,7 @@ struct CandidateBar: View {
     @Environment(\.panelAccessibility) private var access
 
     private var glide: Animation? {
-        animated ? .spring(response: 0.3, dampingFraction: 1) : nil
+        animated ? Pace.ease() : nil
     }
 
     private var animated: Bool { model.live && !model.reduceMotion }
@@ -100,7 +100,7 @@ struct CandidateBar: View {
                         .overlay { CatCorner(model: model, style: s, motion: motion, animated: animated) }
                         // Room is taken at once, with the words that need it, so nothing spills past
                         // the edge and the cat arrives with it; it is given back gently.
-                        .animation(animated && !model.barGrowing ? .spring(response: 0.32, dampingFraction: 1) : nil,
+                        .animation(animated && !model.barGrowing ? Pace.ease() : nil,
                                    value: model.barSize)
                         .frame(width: proxy.size.width, height: proxy.size.height,
                                alignment: model.flipped ? .bottomLeading : .topLeading)
@@ -224,7 +224,7 @@ struct CandidateBar: View {
                 insertion: .offset(x: 14 * model.pageDirection).combined(with: .opacity),
                 removal: .offset(x: -14 * model.pageDirection).combined(with: .opacity)))
         }
-        .animation(animated ? .spring(response: 0.32, dampingFraction: 1) : nil, value: model.pageNo)
+        .animation(animated ? Pace.ease(0.2) : nil, value: model.pageNo)
         .backgroundPreferenceValue(CellFrameKey.self) { anchors in
             selectionOverlay(anchors: anchors, s: s, motion: motion, pass: pass, vertical: false)
         }
@@ -253,7 +253,7 @@ struct CandidateBar: View {
                 insertion: .offset(y: 10 * model.pageDirection).combined(with: .opacity),
                 removal: .offset(y: -10 * model.pageDirection).combined(with: .opacity)))
         }
-        .animation(animated ? .spring(response: 0.32, dampingFraction: 1) : nil, value: model.pageNo)
+        .animation(animated ? Pace.ease(0.2) : nil, value: model.pageNo)
         .backgroundPreferenceValue(CellFrameKey.self) { anchors in
             selectionOverlay(anchors: anchors, s: s, motion: motion, pass: pass, vertical: true)
         }
@@ -343,21 +343,21 @@ enum LensMagnification {
     }
 }
 
-/// The lens's stretch as it sets off for a new word: drawn out behind it over 0.1 s, then drawn
-/// back in once, easing, over 0.3 s, 0.4 s in all. It never pulls in past its own size or comes
+/// The lens's stretch as it sets off for a new word: drawn out behind it over 0.04 s, then drawn
+/// back in once, easing, over 0.14 s, a little longer than it glides (see Pace). It never pulls in past its own size or comes
 /// back: its trailing edge leaves the word behind in one sweep. (It used to settle with a damped
 /// wobble, which swept that edge back over the word it left, twice, and the word's ink, which
-/// answers to the light behind it, flickered as it shrank.) Sampled every 12.5 ms for cubic
+/// answers to the light behind it, flickered as it shrank.) Sampled every 7.5 ms for cubic
 /// keyframes.
 enum LensStretch {
-    static let step = 0.0125
-    static let rise = 0.1, settle = 0.3
-    static let keyframes: [Double] = (1...32).map { i in value(at: Double(i) * step) }
+    static let step = 0.0075
+    static let rise = 0.04, settle = 0.14, most = 0.1
+    static let keyframes: [Double] = (1...24).map { i in value(at: Double(i) * step) }
 
     static func value(at t: Double) -> Double {
-        if t < rise { return 1 + 0.16 * (1 - pow(1 - t / rise, 2)) }
+        if t < rise { return 1 + most * (1 - pow(1 - t / rise, 2)) }
         let u = min(1, (t - rise) / settle)
-        return 1 + 0.16 * (1 - u * u * (3 - 2 * u))
+        return 1 + most * (1 - u * u * (3 - 2 * u))
     }
 }
 
@@ -420,7 +420,7 @@ private struct CandidateCell: View {
         // The word the light leaves dims as the light's soft edge goes, not before: dimmed at once
         // with the light still behind it, it first faded and then, the light gone, stood out
         // again, a flicker as it shrank.
-        let inkGlide = selected || glide == nil ? glide : .spring(response: 0.42, dampingFraction: 1).delay(0.03)
+        let inkGlide = selected || glide == nil ? glide : .easeOut(duration: Pace.step * 1.2).delay(0.02)
         HStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: s.labelGap) {
                 Text(item.label)

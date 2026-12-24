@@ -130,7 +130,7 @@ enum AISettings {
             let provider = env["LUMA_AI_PROVIDER"].flatMap(AIProvider.init) ?? .deepseekFlash
             return try? make(provider, baseURL: base, model: env["LUMA_AI_MODEL"] ?? provider.rawValue, key: env["LUMA_AI_KEY"] ?? "")
         }
-        let tools = ["--still", "--demo", "--keys", "--eval", "--selftest", "--measure"]
+        let tools = ["--still", "--demo", "--keys", "--eval", "--steady", "--selftest", "--measure"]
         guard enabled, !CommandLine.arguments.contains(where: tools.contains) else { return nil }
         return try? validatedConfig(for: provider)
     }

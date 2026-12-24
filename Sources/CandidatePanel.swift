@@ -489,7 +489,7 @@ final class CandidatePanel {
         say(chinese ? L10n.t("toast.chinese", fallback: "中文") : L10n.t("toast.english", fallback: "英文"))
         if !model.reduceMotion {
             let glide = DispatchWorkItem { [weak self] in
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { self?.model.toastChinese = chinese }
+                withAnimation(Pace.ease(0.2)) { self?.model.toastChinese = chinese }
             }
             glideWork = glide
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleTime + 0.06, execute: glide)

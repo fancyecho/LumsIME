@@ -33,7 +33,7 @@ final class InlineComposer {
     /// The last place told for the first character, while the answers don't add up.
     private var claim: NSRect?
 
-    private var asking: DispatchWorkItem?, resting: DispatchWorkItem?
+    private var asking: DispatchWorkItem?, resting: DispatchWorkItem?, releasing: DispatchWorkItem?
     /// The field is one line, and full: its text slides left under a caret that stays put.
     private var full = false
     /// Where the word first ended, and how wide it was, to tell that by.
@@ -86,6 +86,20 @@ final class InlineComposer {
         if !settled { InlineSurface.shared.notes(nil, for: self) }
         foresee()
         again(0)
+        releasing?.cancel()
+        if line.held {
+            // The next letter should have come by now: this is the whole syllable, so show what Space writes.
+            let release = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.line = self.reader.read(st, lead: lead, whole: whole, settled: false, holds: false)
+                self.text = self.line.text
+                self.mark()
+                self.foresee()
+                self.again(0)
+            }
+            releasing = release
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.hold(gaps), execute: release)
+        }
         resting?.cancel()
         guard !settled else { return }
         let rest = DispatchWorkItem { [weak self] in
@@ -102,6 +116,10 @@ final class InlineComposer {
         let sorted = gaps.sorted(), slow = sorted[Int(Double(sorted.count) * 0.8)]
         return min(0.76, max(0.34, slow * 1.9))
     }
+
+    /// How long what stood may be kept for a syllable still being typed: a little longer than this hand
+    /// takes from one key to the next.
+    static func hold(_ gaps: [Double]) -> Double { min(0.28, max(0.14, gaps.sorted()[gaps.count / 2] * 1.6)) }
 
     /// Colours the word where it must be, by the key before or the caret and the type seen here, so it
     /// isn't black until the field can be asked. A foreseen place that turns out wrong lasts a frame
@@ -235,9 +253,12 @@ final class InlineComposer {
         // On a line known to be empty from here on, the next character's place is coloured already, so
         // it's never black for the frame before Luma hears where it went. (Not over the caret itself.)
         if let last = tints.last?.rect {
-            tints[tints.count - 1].rect.size.width = max(1, last.width - 1)
+            // (A stroke may run past its place, as in a full field, whose text is squeezed; unless that's
+            // where the next character is.)
+            let past: CGFloat = after == .writing ? 0 : 1
+            tints[tints.count - 1].tip = ((last.maxX - 1) * 2).rounded(.down) / 2 ... ((last.maxX + past) * 2).rounded(past > 0 ? .up : .toNearestOrAwayFromZero) / 2
             if after.clear, line.caret == nil, !settled, !full {
-                tints.append(.init(rect: NSRect(x: last.maxX + 3.5, y: last.minY, width: geometry.em * 1.1, height: last.height), sure: 0.56, ahead: true))
+                tints.append(.init(rect: NSRect(x: last.maxX + 3.5, y: last.minY, width: geometry.em * 1.1, height: last.height), sure: InlineReader.growing, ahead: true))
             }
         }
         surface.tint(tints, hue: hue, for: self)
@@ -379,7 +400,8 @@ final class InlineComposer {
     private func stop() {
         asking?.cancel()
         resting?.cancel()
-        (asking, resting) = (nil, nil)
+        releasing?.cancel()
+        (asking, resting, releasing) = (nil, nil, nil)
         follow?.invalidate()
         follow = nil
         if let monitor { NSEvent.removeMonitor(monitor) }

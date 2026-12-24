@@ -64,21 +64,6 @@ final class LumaInputController: IMKInputController {
         let menu = NSMenu()
         MainActor.assumeIsolated { addStyle(to: menu) }
 
-        // High-frequency appearance choice: Glow
-        menu.addItem(.sectionHeader(title: L10n.t("glow.section", fallback: "光效")))
-        let current = LumaSettings.glow
-        let glows: [(LumaGlow, Selector)] = [
-            (.off, #selector(useGlowOff(_:))),
-            (.soft, #selector(useGlowSoft(_:))),
-            (.flow, #selector(useGlowFlow(_:))),
-        ]
-        for (glow, action) in glows {
-            let item = menu.addItem(withTitle: glow.title, action: action, keyEquivalent: "")
-            item.state = glow == current ? .on : .off
-        }
-
-        menu.addItem(.separator())
-
         // High-frequency quick toggles
         let typo = menu.addItem(withTitle: L10n.t("menu.typo", fallback: "智能纠错"), action: #selector(toggleTypoCorrection(_:)), keyEquivalent: "")
         typo.state = LumaSettings.typoCorrection ? .on : .off
@@ -154,10 +139,6 @@ final class LumaInputController: IMKInputController {
             PreferencesStore.shared.setInlineChoice(choice, for: app)
         }
     }
-
-    @objc func useGlowOff(_ sender: Any?) { MainActor.assumeIsolated { PreferencesStore.shared.setGlow(.off) } }
-    @objc func useGlowSoft(_ sender: Any?) { MainActor.assumeIsolated { PreferencesStore.shared.setGlow(.soft) } }
-    @objc func useGlowFlow(_ sender: Any?) { MainActor.assumeIsolated { PreferencesStore.shared.setGlow(.flow) } }
 
     @objc func toggleTypoCorrection(_ sender: Any?) {
         MainActor.assumeIsolated { PreferencesStore.shared.setTypoCorrection(!LumaSettings.typoCorrection) }

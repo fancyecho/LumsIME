@@ -17,7 +17,9 @@ enum LumaLayout: String, CaseIterable, Identifiable {
 
 /// What the panel is made of.
 enum LumaGlass: String, CaseIterable, Identifiable {
-    case liquid, frosted
+    /// Frosted is the one it comes with: its edge and its words hold on any page. Liquid, on a flat
+    /// dark one, has nothing to bend but its own rim, which comes out as two bright rules.
+    case frosted, liquid
 
     var id: String { rawValue }
 
@@ -41,18 +43,20 @@ enum LumaTextSize: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The words' size, in points.
+    /// The words' size, in points. Reading Chinese at full speed takes about 20 at arm's length (15,
+    /// which was the standard, has to be peered at), so the standard is as near that as the bar can go
+    /// without crowding the page.
     var points: CGFloat {
         switch self {
-        case .small: return 13
-        case .regular: return 15
-        case .large: return 18
-        case .huge: return 22
+        case .small: return 15
+        case .regular: return 18
+        case .large: return 21
+        case .huge: return 24
         }
     }
 
-    /// Against the standard size, which every measure in LumenStyle is given for.
-    var scale: CGFloat { points / LumaTextSize.regular.points }
+    /// Against words of 15 points, which every measure in LumenStyle is given for.
+    var scale: CGFloat { points / 15 }
 
     var title: String {
         switch self {
@@ -174,16 +178,24 @@ enum Spectrum {
     }
 }
 
+/// How things move in the panel. A step taken many times a minute has to be over before the next: it
+/// goes nearly all the way at once and lands softly, without passing its place. (Springs of 0.3 s,
+/// which these were, were still on their way when the next key came.)
+enum Pace {
+    static let step = 0.15
+    static func ease(_ duration: Double = step) -> Animation { .timingCurve(0.19, 1, 0.22, 1, duration: duration) }
+}
+
 /// 光 Lumen: clear glass, a lens of light under the chosen word, and ink that follows the page.
 struct LumenStyle {
     /// The Mac's appearance. The glass and the ink take their tone from the page instead; this
     /// only decides the plain plate used when transparency is off.
     let dark: Bool
 
-    /// How large the panel is drawn, 1 at the standard size (see LumaTextSize).
+    /// How large the panel is drawn, 1 with words of 15 points (see LumaTextSize).
     let scale: CGFloat
 
-    /// A measure given for the standard size, at this one, on the half point.
+    /// A measure given for words of 15 points, at this size, on the half point.
     func pt(_ value: CGFloat) -> CGFloat { (value * scale * 2).rounded() / 2 }
 
     private func insets(_ top: CGFloat, _ leading: CGFloat, _ bottom: CGFloat, _ trailing: CGFloat) -> EdgeInsets {
@@ -286,7 +298,7 @@ struct LumenStyle {
     var softTint: Color { dark ? moonTint : sunTint }
     var lensTint: Color { dark ? Color(hex: 0xC4DCFF) : Color(hex: 0xF5BE38) }
 
-    init(dark: Bool, access: PanelAccessibility = .init(), effect: LumaGlow = .off, size: LumaTextSize = .regular, glass: LumaGlass = .liquid) {
+    init(dark: Bool, access: PanelAccessibility = .init(), effect: LumaGlow = .off, size: LumaTextSize = .regular, glass: LumaGlass = .frosted) {
         self.dark = dark
         scale = size.scale
         self.effect = effect

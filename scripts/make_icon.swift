@@ -25,19 +25,39 @@ func ellipse(_ c: CGPoint, _ rx: CGFloat, _ ry: CGFloat) -> CGPath {
 //
 // Drawn in a unit box (x -1...1, y up), placed at `c` and scaled by `s`: a wide oval head and two
 // big upright ears. Each ear is a triangle grown outward by a round stroke of radius `earGrow`,
-// which makes the ears fuller and their tips soft. `earBase` is where the outer edge of each ear
-// meets the head; pulling it in keeps the grown ear from bulging past the head at large sizes.
+// which makes the ears fuller and their tips soft. The outer edge of each runs down onto the head as
+// a tangent, so the outline goes from ear to cheek without a corner.
 
-func catHead(_ c: CGPoint, _ s: CGFloat, earGrow: CGFloat, earBase: CGPoint = CGPoint(x: 0.86, y: 0.12)) -> CGPath {
+func catHead(_ c: CGPoint, _ s: CGFloat, earGrow: CGFloat) -> CGPath {
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: c.x + x * s, y: c.y + y * s) }
-    var cat = ellipse(p(0, -0.16), s, 0.80 * s)
+    let middle: CGFloat = -0.16, tall: CGFloat = 0.80, tip = CGPoint(x: 0.70, y: 0.88)
+    // Where on the head, by its angle, the line that also touches the ear's round tip meets it.
+    func touch(_ t: CGFloat) -> (at: CGPoint, out: CGPoint) {
+        let n = CGPoint(x: cos(t), y: sin(t) / tall), length = hypot(n.x, n.y)
+        return (CGPoint(x: cos(t), y: middle + tall * sin(t)), CGPoint(x: n.x / length, y: n.y / length))
+    }
+    var low: CGFloat = -0.6, high: CGFloat = 0.9
+    for _ in 0..<40 {
+        let t = (low + high) / 2, (at, out) = touch(t)
+        if (tip.x - at.x) * out.x + (tip.y - at.y) * out.y + earGrow > 0 { high = t } else { low = t }
+    }
+    let (at, out) = touch(low)
+    var cat = ellipse(p(0, middle), s, tall * s)
     for side: CGFloat in [-1, 1] {
         let ear = CGMutablePath()
-        ear.addLines(between: [p(side * earBase.x, earBase.y), p(side * 0.70, 0.88), p(side * 0.18, 0.50)])
+        ear.addLines(between: [p(side * (at.x - out.x * earGrow), at.y - out.y * earGrow), p(side * tip.x, tip.y), p(side * 0.18, 0.50)])
         ear.closeSubpath()
         cat = cat.union(ear.union(ear.copy(strokingWithWidth: earGrow * 2 * s, lineCap: .round, lineJoin: .round, miterLimit: 1)))
     }
-    return cat
+    return filled(cat, 0.16 * s)
+}
+
+/// The same shape with every inward corner rounded to radius `r`, so the ears run into the head without
+/// a nick: grown by `r`, which closes the corners, and taken back in by as much.
+func filled(_ shape: CGPath, _ r: CGFloat) -> CGPath {
+    func rim(_ path: CGPath) -> CGPath { path.copy(strokingWithWidth: r * 2, lineCap: .round, lineJoin: .round, miterLimit: 1) }
+    let grown = shape.union(rim(shape))
+    return grown.subtracting(rim(grown))
 }
 
 // MARK: App icon (drawn on a 1024 canvas, scaled for each size)
@@ -68,7 +88,7 @@ func drawAppIcon(_ ctx: CGContext, size: CGFloat) {
 
     // The cat, in vermilion, behind the keyboard.
     let c = CGPoint(x: 512, y: 548), s: CGFloat = 236
-    let cat = catHead(c, s, earGrow: 0.10, earBase: CGPoint(x: 0.82, y: 0.14))
+    let cat = catHead(c, s, earGrow: 0.10)
     ctx.saveGState()
     ctx.addPath(cat)
     ctx.clip()

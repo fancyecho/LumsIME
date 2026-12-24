@@ -21,13 +21,19 @@ Luma 基于 [librime](https://github.com/rime/librime) 引擎与 [雾凇拼音 r
 
 ### 光 Lumen
 
-候选栏是一块**液态玻璃**：背后的画面带着自己的颜色透过来，在边缘弯折，被一圈高光收住；只有字底下那一片被柔化，好让字始终读得清。字是黑是白，由它周围那片画面的明暗决定。
+候选栏是一块**磨砂玻璃**：把背后的内容完全揉匀，深色页面上是深灰，浅色页面上是灰白，字是黑是白跟着它走，在哪里都读得清。
 
-想要更安静的，可以在「设置 → 外观 → 玻璃」里换成**磨砂**：把背后的内容完全揉匀，深色页面上是深灰，浅色页面上是灰白。液态玻璃需要 macOS 27，其他版本的系统上用磨砂。
+想要更通透的，可以在「设置 → 外观 → 玻璃」里换成**液态**：背后的画面带着自己的颜色透过来，在边缘弯折，只有字底下那一片被柔化。它在照片和彩色画面上最好看，在纯深色的页面上边缘会比较亮。液态玻璃需要 macOS 27。
 
 选中的词下面有一小片亮起的玻璃，跟着选中项滑动；按 Shift 切换中 / 英时，它在「中」与「A」之间滑过。
 
-**描红**（在输入法菜单或「设置 → 外观 → 样式」里切换，默认仍是候选栏）：没有框。字先用朱墨写在你正写的这一行里，用的就是那里的字体；空格一按，墨从左往右压过去，变成黑字。越靠近光标的字越淡，表示还可能变；手停下来，别的读法才像小注一样出现在旁边。墨色可选朱或蓝。
+**描红**（在输入法菜单或「设置 → 外观 → 样式」里切换，默认仍是候选栏）：没有框。字先用朱墨写在你正写的这一行里，用的就是那里的字体；空格一按，墨从左往右压过去，变成黑字。正在打的那个字淡一些，表示还可能变；手停下来，别的读法才像小注一样出现在旁边。墨色可选朱或蓝。
+
+| 浅色 | 深色 |
+|---|---|
+| <img src="docs/images/inline-light.png" width="360"> | <img src="docs/images/inline-dark.png" width="360"> |
+
+**写下的字尽量不动。** 拼音打到一半时，引擎常会把前面的字也猜成别的：打 `xianzai`，「现在」中途会变成「闲杂」。描红在音节没打完时先留着字母，前面的字原样不动，打完了再读。411 句日常短句里，字改过去又改回来的句子从 58% 降到 20%（`--steady tests/daily/daily.tsv` 可以重跑）。
 
 描红要靠输入框配合，所以 Luma 每打一个词都会先问它：字排进去了吗，每个字在哪里。答得上来、又对得上，才用描红；否则这个词当场改用候选栏。它只给墨染色，不动纸面；遇到染不了的底色，改在字下画一道细线。菜单里能看到当前应用用的是哪种、为什么，也可以单独指定。描红需要 macOS 27。
 
@@ -36,13 +42,13 @@ Luma 基于 [librime](https://github.com/rime/librime) 引擎与 [雾凇拼音 r
 | <img src="docs/images/lumen-dark.png" width="360"> | <img src="docs/images/lumen-light.png" width="360"> |
 | <img src="docs/images/toast-dark.png" width="360"> | <img src="docs/images/toast-light.png" width="360"> |
 
-**光效**：在输入法菜单或「设置 → 外观」中选择，默认「无」。选中词下的那团光就是光源：光在玻璃里围绕它晕开，玻璃边缘只在光照到的地方亮起，选中项移动时光随之缓缓跟过去。**柔光**随页面而变——浅色页面上是温润的**鹅黄日光**，深色页面上是澄澈的**银蓝月光**；**流光**是几团柔和的极光色在玻璃里缓缓漂移，所有颜色在 OKLCH 空间亮度一致，在深色界面饱满绽放、在浅色界面自然隐退回素净白玻璃。流光只在候选栏显示时流动，开启「减弱动态效果」时静止，开启「减少明亮效果」时只留被照亮的那段边缘。
+**光效**：在「设置 → 外观 → 点缀」中选择，默认「无」。选中词下的那团光就是光源：光在玻璃里围绕它晕开，玻璃边缘只在光照到的地方亮起，选中项移动时光随之缓缓跟过去。**柔光**随页面而变——浅色页面上是温润的**鹅黄日光**，深色页面上是澄澈的**银蓝月光**；**流光**是几团柔和的极光色在玻璃里缓缓漂移，所有颜色在 OKLCH 空间亮度一致，在深色界面饱满绽放、在浅色界面自然隐退回素净白玻璃。流光只在候选栏显示时流动，开启「减弱动态效果」时静止，开启「减少明亮效果」时只留被照亮的那段边缘。
 
 | 柔光 · 日光（浅色） | 柔光 · 月光（深色） | 流光（深色） |
 |---|---|---|
 | <img src="docs/images/glow-soft-light.png" width="240"> | <img src="docs/images/glow-soft-dark.png" width="240"> | <img src="docs/images/glow-flow-dark.png" width="240"> |
 
-候选可以**横排**或**竖排**，**字号**有小、标准、大、特大四档，整条候选栏随字号等比缩放。「设置 → 外观」最上面有一条真的候选栏，同时放在浅色和深色页面上，改什么立刻看到什么。也支持鼠标悬停、点击选词和翻页：
+候选可以**横排**或**竖排**，**字号**有小、标准、大、特大四档（15 / 18 / 21 / 24 点），整条候选栏随字号等比缩放。「设置 → 外观」最上面有一条真的候选栏，同时放在浅色和深色页面上，改什么立刻看到什么。也支持鼠标悬停、点击选词和翻页：
 
 <img src="docs/images/vertical-dark.png" width="460" alt="竖排候选示例">
 
@@ -88,7 +94,7 @@ curl -fsSL https://raw.githubusercontent.com/fancyecho/LumsIME/main/scripts/get.
 | Esc | 取消输入 |
 | 鼠标悬停 / 点击 | 预览与选择候选 |
 
-输入法菜单精简保留了最高频操作（**光效**、**智能纠错**、**AI 辅助**、**设置…**、**重新载入词库**、**检查更新…**）；其余外观、输入、AI 与隐私（含**按应用排除列表**）选项都在**设置**窗口里，并随系统语言自动切换中文 / English 界面。
+输入法菜单精简保留了最高频操作（**样式**、**智能纠错**、**AI 辅助**、**设置…**、**重新载入词库**、**检查更新…**）；其余外观、输入、AI 与隐私（含**按应用排除列表**）选项都在**设置**窗口里，并随系统语言自动切换中文 / English 界面。
 
 「设置 → 输入」里可以改**每页候选数**、关掉**中文标点**、指定**默认英文的应用**（比如终端，新的输入框从英文开始）；进入一个和上一个输入框中英状态不同的输入框时，光标处会闪一下「中 / A」。「设置 → 技巧」列出了所有按键和候选上各种标记的意思。配置文件写错、词库载入失败时，Luma 会弹出提示，菜单里也会出现「词库载入失败 · 打开配置文件夹」。
 
@@ -148,7 +154,7 @@ patch:
 - **彩蛋**：「生日快乐」撒彩纸，「晚安」升起月亮，「爱你」飘出爱心，「加油」脉冲两下，「哈哈哈」光点蹦三下，「谢谢」冒出星光。每种每天最多一次。只有整句就是这个意思时才会出现：「我想你了」会，「我想你应该先看看」不会。
 - **小猫**：图标里那只猫。默认只在 AI 思考时出现：从候选栏右下角探出头，站在翻页箭头的位置上，想完就缩回去，所以不占地方，候选一个都不会挪。也可以让它一直在（会为它留出位置），这时它的视线跟着选中的词走，打「哈哈」会笑，打「晚安」会犯困。
 
-都可以在「设置 → 外观」里改。开启「减弱动态效果」时，以上动效全部停止。
+这些都属于候选栏，可以在「设置 → 外观 → 点缀」里改。开启「减弱动态效果」时，以上动效全部停止。
 
 ### 接字习惯
 
@@ -170,7 +176,7 @@ Rime 会记住同一个读音你常选哪个词。Luma 再多记一层：你在�
 
 ### 更新
 
-Luma 每天会在后台检查一次 [GitHub Releases](https://github.com/fancyecho/LumsIME/releases)，发现新版本时弹出一个小窗口，不会打断输入。也可以随时在输入法菜单中选择「检查更新…」，或关闭「自动检查更新」。
+Luma 每天会在后台检查一次 [GitHub Releases](https://github.com/fancyecho/LumsIME/releases)，发现新版本时，等你停下打字，才在屏幕右上角出现一个小窗口。也可以随时在输入法菜单中选择「检查更新…」，或关闭「自动检查更新」。
 
 更新时会下载新版本，核对 SHA-256 和发布签名，在后台编译好词库后再替换应用，期间可以照常打字；你的配置与个人词库不受影响。新版本会在你下次打字时启动。
 
@@ -209,9 +215,9 @@ Luma is built on the [librime](https://github.com/rime/librime) engine with the 
 
 ### 光 Lumen
 
-The bar is a piece of **liquid glass**: what's behind it comes through in its own colours, bends at the edge and is caught by a bright rim. Only the part under the words is softened, so they can always be read, and the light around a word decides whether it's written in black or white.
+The bar is a piece of **frosted glass**: it smooths away everything behind it, to a deep grey on dark pages and an off-white on light ones, and the words are written in black or white to suit, so they can be read anywhere.
 
-For something quieter, choose **Frosted** under Settings → Appearance → Glass: it smooths away everything behind it, to a deep grey on dark pages and an off-white on light ones. Liquid glass needs macOS 27; other versions use the frosted glass.
+For something clearer, choose **Liquid** under Settings → Appearance → Glass: what's behind comes through in its own colours and bends at the edge, and only the part under the words is softened. It's at its best over photos and colour; on a plain dark page its rim is rather bright. Liquid glass needs macOS 27.
 
 A small patch of brighter glass marks the chosen word and glides along with it; when Shift switches between Chinese and English, it glides between 中 and A.
 
@@ -220,15 +226,17 @@ A small patch of brighter glass marks the chosen word and glides along with it; 
 | <img src="docs/images/lumen-dark.png" width="360"> | <img src="docs/images/lumen-light.png" width="360"> |
 | <img src="docs/images/toast-dark.png" width="360"> | <img src="docs/images/toast-light.png" width="360"> |
 
-**Glow**: choose it in the input menu or under Settings → Appearance; it's off by default. The light under the chosen word is the source: it pools in the glass around it, the edge lights up only where the light falls, and the light drifts after the selection as it moves. **柔光 Soft** follows the page: warm sunlight on light pages, silvery moonlight on dark ones. **流光 Flow** is a few soft pools of colour drifting through the glass, every hue at the same brightness so nothing flares. Flow moves only while the candidates are showing, holds still under Reduce Motion, and keeps just the lit part of the edge under Reduce Bright Effects.
+**Glow**: choose it under Settings → Appearance → Touches; it's off by default. The light under the chosen word is the source: it pools in the glass around it, the edge lights up only where the light falls, and the light drifts after the selection as it moves. **柔光 Soft** follows the page: warm sunlight on light pages, silvery moonlight on dark ones. **流光 Flow** is a few soft pools of colour drifting through the glass, every hue at the same brightness so nothing flares. Flow moves only while the candidates are showing, holds still under Reduce Motion, and keeps just the lit part of the edge under Reduce Bright Effects.
 
 | Soft, light page | Soft, dark page | Flow |
 |---|---|---|
 | <img src="docs/images/glow-soft-light.png" width="240"> | <img src="docs/images/glow-soft-dark.png" width="240"> | <img src="docs/images/glow-flow-dark.png" width="240"> |
 
-Candidates run **across** or **down**, at four **text sizes** (the whole bar scales with its words). At the top of Settings → Appearance is a real bar, on a light page and a dark one at once, so every change shows as you make it.
+Candidates run **across** or **down**, at four **text sizes** (15, 18, 21 and 24 points; the whole bar scales with its words). At the top of Settings → Appearance is a real bar, on a light page and a dark one at once, so every change shows as you make it.
 
-**In the line** (描红; switch in the input menu or Settings → Appearance → Style; the candidate bar stays the default): no bar at all. The word stands in the line you're writing, in its own typeface, in red; Space runs the ink over it and it's black. The nearer the caret, the paler a character, because it may still change; when your hand rests, the other readings appear beside it like notes. Red or blue ink.
+**In the line** (描红; switch in the input menu or Settings → Appearance → Style; the candidate bar stays the default): no bar at all. The word stands in the line you're writing, in its own typeface, in red; Space runs the ink over it and it's black. The character being typed is paler, because it may still change; when your hand rests, the other readings appear beside it like notes. Red or blue ink.
+
+**What's written stays put.** Halfway through a syllable the engine often reads the words before it differently too: on the way through `xianzai`, 现在 turns into 闲杂 for one key. So a syllable still being typed stays as letters, and the words before it wait until it's whole. Over 411 everyday sentences, those in which a character changed and changed back fell from 58% to 20% (`--steady tests/daily/daily.tsv` measures it).
 
 It takes the text field's cooperation, so for every word Luma asks the field whether the text is in its line and where each character stands. If the answers add up the word is shown there; if not, that word goes to the candidate bar at once. Only ink is coloured, never paper: on a ground that can't take it, a thin line is drawn under the word instead. The input menu says which is used in the current app and why, and lets you choose for that app. Needs macOS 27.
 
@@ -274,7 +282,7 @@ System Settings → Keyboard → Text Input → Edit… → ＋ (bottom left) �
 | Esc | Cancel |
 | Click | Pick a candidate |
 
-The input menu keeps the everyday items (**光效 Glow**, **智能纠错 Typo Correction**, **AI 辅助 AI Assist**, **设置… Settings…**, **重新载入词库 Reload Dictionaries** and **检查更新… Check for Updates…**); everything else, appearance, input, AI and privacy (including the per-app exclusion list), lives in the **Settings** window, in Chinese or English to match the system.
+The input menu keeps the everyday items (**样式 Style**, **智能纠错 Typo Correction**, **AI 辅助 AI Assist**, **设置… Settings…**, **重新载入词库 Reload Dictionaries** and **检查更新… Check for Updates…**); everything else, appearance, input, AI and privacy (including the per-app exclusion list), lives in the **Settings** window, in Chinese or English to match the system.
 
 Under Settings → Input you can set the **candidates per page**, turn off **Chinese punctuation**, and pick **apps that start in English** (a terminal, say: new fields there begin in English). Moving into a field that isn't in the same mode as the last one flashes 中 / A at the caret. Settings → Tips lists every key and what the marks on candidates mean. When a mistake in a config file keeps the dictionaries from loading, Luma says so, and the menu shows Dictionaries Failed to Load · Open Config Folder.
 
@@ -354,7 +362,7 @@ It's off by default. Switch it on under Settings → AI Assist, pick a model (De
 
 ### Updates
 
-Once a day Luma quietly checks [GitHub Releases](https://github.com/fancyecho/LumsIME/releases). When there's a new version it shows a small window that doesn't interrupt your typing. You can also choose 检查更新… (Check for Updates…) from the input menu at any time, or turn off 自动检查更新 (Check Automatically).
+Once a day Luma quietly checks [GitHub Releases](https://github.com/fancyecho/LumsIME/releases). When there's a new version, it waits until you've stopped typing and shows a small window in the corner of the screen. You can also choose 检查更新… (Check for Updates…) from the input menu at any time, or turn off 自动检查更新 (Check Automatically).
 
 Updating downloads the new build, verifies its SHA-256 and release signature, compiles its dictionaries on the side and then swaps the app, so you can keep typing throughout; your config and learned words are untouched. The new version starts the next time you type.
 

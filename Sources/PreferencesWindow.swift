@@ -311,11 +311,13 @@ final class PreferencesWindow {
             w.contentViewController = NSHostingController(rootView: PreferencesView(store: .shared, router: router))
             w.title = L10n.t("prefs.title", fallback: "Luma 设置")
             w.isReleasedWhenClosed = false
-            w.level = .floating
+            // An ordinary window: a browser opened from it (for an API key) or the config folder comes in
+            // front of it, and it stays where it was put.
             w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+            w.setContentSize(PreferencesView.size)  // (it has none of its own until it's laid out, and would be centred by its corner)
+            w.center()
             window = w
         }
-        window?.center()
         // The input method is a background app; it has to come forward for fields to accept input.
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
@@ -345,6 +347,8 @@ final class EditingWindow: NSWindow {
 // MARK: - Root Tabs
 
 private struct PreferencesView: View {
+    static let size = NSSize(width: 520, height: 580)
+
     let store: PreferencesStore
     let router: PreferencesWindow.Router
 
@@ -362,7 +366,7 @@ private struct PreferencesView: View {
                 .tabItem { Label(L10n.t("prefs.tab.ai", fallback: "AI 辅助"), systemImage: "wand.and.stars") }
                 .tag(PreferencesWindow.Tab.ai)
 
-            TipsTab()
+            TipsTab(inline: PageLayers.works && store.style == .inline)
                 .tabItem { Label(L10n.t("prefs.tab.tips", fallback: "技巧"), systemImage: "lightbulb") }
                 .tag(PreferencesWindow.Tab.tips)
 
@@ -370,105 +374,129 @@ private struct PreferencesView: View {
                 .tabItem { Label(L10n.t("prefs.tab.updates", fallback: "更新"), systemImage: "arrow.triangle.2.circlepath") }
                 .tag(PreferencesWindow.Tab.updates)
         }
-        .frame(width: 520, height: 580)
+        .frame(width: Self.size.width, height: Self.size.height)
     }
 }
 
 // MARK: - Appearance Tab
 
+/// The chosen style, as it looks, and what there is to choose about it. The other style's choices
+/// don't take up the page: with 描红 on, the candidate bar is what a field that can't carry it falls
+/// back to, so its settings are there, folded.
 private struct AppearanceTab: View {
     let store: PreferencesStore
+    @State private var showsBar = CommandLine.arguments.contains("--unfold")  // (for screenshots)
+    @State private var showsTouches = CommandLine.arguments.contains("--unfold")
+
+    private var inline: Bool { PageLayers.works && store.style == .inline }
 
     var body: some View {
         Form {
-            if PageLayers.works {
+            Section {
+                Group {
+                    if inline { InlinePreview(ink: store.ink) } else { PanelPreview(store: store) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .listRowInsets(EdgeInsets())
+                if PageLayers.works { stylePicker }
+                if inline {
+                    LabeledContent(L10n.t("prefs.ink", fallback: "墨色")) { InkPicker(store: store) }
+                } else {
+                    barChoices
+                }
+            }
+
+            if inline {
                 Section {
-                    if store.style == .inline {
-                        InlinePreview(ink: store.ink)
+                    Fold(title: L10n.t("prefs.fallback", fallback: "描红用不了的地方"),
+                         detail: L10n.t("prefs.fallback.desc", fallback: "有些输入框说不清字在哪里，那里会自动改用候选栏。"), open: $showsBar)
+                    if showsBar {
+                        PanelPreview(store: store)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .listRowInsets(EdgeInsets())
-                    }
-                    Picker(selection: Binding(get: { store.style }, set: { store.setStyle($0) })) {
-                        ForEach(LumaStyle.allCases) { Text($0.title).tag($0) }
-                    } label: {
-                        Text(L10n.t("prefs.style", fallback: "样式"))
-                        Text(store.style == .inline
-                             ? L10n.t("prefs.style.inline.desc", fallback: "没有框。字先用朱墨写在这一行里，空格一按就变黑；停下来，别的读法才出现在旁边。")
-                             : L10n.t("prefs.style.bar.desc", fallback: "候选词排在光标下面的一条里。"))
-                    }
-                    .pickerStyle(.segmented)
-                    if store.style == .inline {
-                        Picker(L10n.t("prefs.ink", fallback: "墨色"), selection: Binding(get: { store.ink }, set: { store.setInk($0) })) {
-                            ForEach(LumaInk.allCases) { Text($0.title).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
+                        barChoices
+                        touches
                         AppListEditor(title: L10n.t("prefs.bar_apps", fallback: "这些应用里总是用候选栏"),
-                                      detail: L10n.t("prefs.bar_apps.desc", fallback: "每打一个词，Luma 都会先问输入框字在哪里；答不上来的，自动改用候选栏。只有描红看着不对的应用，才需要加到这里。"),
+                                      detail: L10n.t("prefs.bar_apps.desc", fallback: "只有描红看着不对的应用，才需要加到这里。"),
                                       apps: store.barApps,
                                       onAdd: { store.setInlineChoice(.bar, for: $0) }, onRemove: { store.setInlineChoice(.auto, for: $0) })
                     }
                 }
-            }
-
-            Section {
-                PanelPreview(store: store)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .listRowInsets(EdgeInsets())
-            }
-
-            Section(L10n.t("prefs.section.panel", fallback: "候选栏")) {
-                Picker(L10n.t("prefs.layout", fallback: "排列"),
-                       selection: Binding(get: { store.layout }, set: { store.setLayout($0) })) {
-                    ForEach(LumaLayout.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Picker(L10n.t("prefs.text_size", fallback: "字号"),
-                       selection: Binding(get: { store.textSize }, set: { store.setTextSize($0) })) {
-                    ForEach(LumaTextSize.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                if LumaGlass.liquidWorks {
-                    Picker(selection: Binding(get: { store.glass }, set: { store.setGlass($0) })) {
-                        ForEach(LumaGlass.allCases) { Text($0.title).tag($0) }
-                    } label: {
-                        Text(L10n.t("prefs.glass", fallback: "玻璃"))
-                        Text(store.glass == .liquid ? L10n.t("prefs.glass.liquid.desc", fallback: "通透，边缘会折射背后的画面。")
-                             : L10n.t("prefs.glass.frosted.desc", fallback: "把背后的内容完全揉匀，字最清楚。"))
-                    }
-                    .pickerStyle(.segmented)
-                }
-                Picker(selection: Binding(get: { store.glow }, set: { store.setGlow($0) })) {
-                    ForEach(LumaGlow.allCases) { Text($0.title).tag($0) }
-                } label: {
-                    Text(L10n.t("prefs.glow", fallback: "光效"))
-                    Text(glowNote)
-                }
-                .pickerStyle(.segmented)
-                Toggle(isOn: Binding(get: { store.showPinyin }, set: { store.setShowPinyin($0) })) {
-                    Text(L10n.t("prefs.show_pinyin", fallback: "显示拼音"))
-                    Text(L10n.t("prefs.show_pinyin.desc", fallback: "在候选词上方显示带声调的拼音。"))
-                }
-            }
-
-            Section(L10n.t("prefs.section.motion", fallback: "点缀")) {
-                Picker(selection: Binding(get: { store.cat }, set: { store.setCat($0) })) {
-                    ForEach(LumaCat.allCases) { Text($0.title).tag($0) }
-                } label: {
-                    Text(L10n.t("prefs.cat", fallback: "小猫"))
-                    Text(L10n.t("prefs.cat.desc", fallback: "从候选栏右下角探头。"))
-                }
-                .pickerStyle(.segmented)
-                Toggle(isOn: Binding(get: { store.landingLight }, set: { store.setLandingLight($0) })) {
-                    Text(L10n.t("prefs.landing_light", fallback: "上屏光点"))
-                    Text(L10n.t("prefs.landing_light.desc", fallback: "选好的词化作一点光，飞到光标处。"))
-                }
-                Toggle(isOn: Binding(get: { store.moments }, set: { store.setMoments($0) })) {
-                    Text(L10n.t("prefs.moments", fallback: "彩蛋"))
-                    Text(L10n.t("prefs.moments.desc", fallback: "写下「生日快乐」「晚安」时，光标旁会有一个小动画。每种每天最多一次。"))
+            } else {
+                Section {
+                    Fold(title: L10n.t("prefs.section.motion", fallback: "点缀"),
+                         detail: L10n.t("prefs.section.motion.desc", fallback: "光效、小猫、光点和彩蛋。"), open: $showsTouches)
+                    if showsTouches { touches }
                 }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var stylePicker: some View {
+        Picker(selection: Binding(get: { store.style }, set: { store.setStyle($0) })) {
+            ForEach(LumaStyle.allCases) { Text($0.title).tag($0) }
+        } label: {
+            Text(L10n.t("prefs.style", fallback: "样式"))
+            Text(store.style == .inline
+                 ? L10n.t("prefs.style.inline.desc", fallback: "没有框。字先用朱墨写在这一行里，空格一按就变黑；停下来，别的读法才出现在旁边。")
+                 : L10n.t("prefs.style.bar.desc", fallback: "候选词排在光标下面的一条里。"))
+        }
+        .pickerStyle(.segmented)
+    }
+
+    /// What the bar has to have settled: how it runs, how large, on what, and with the pinyin or not.
+    @ViewBuilder private var barChoices: some View {
+        Picker(L10n.t("prefs.layout", fallback: "排列"),
+               selection: Binding(get: { store.layout }, set: { store.setLayout($0) })) {
+            ForEach(LumaLayout.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        Picker(L10n.t("prefs.text_size", fallback: "字号"),
+               selection: Binding(get: { store.textSize }, set: { store.setTextSize($0) })) {
+            ForEach(LumaTextSize.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        if LumaGlass.liquidWorks {
+            Picker(selection: Binding(get: { store.glass }, set: { store.setGlass($0) })) {
+                ForEach(LumaGlass.allCases) { Text($0.title).tag($0) }
+            } label: {
+                Text(L10n.t("prefs.glass", fallback: "玻璃"))
+                Text(store.glass == .liquid ? L10n.t("prefs.glass.liquid.desc", fallback: "通透，边缘会折射背后的画面。")
+                     : L10n.t("prefs.glass.frosted.desc", fallback: "把背后的内容完全揉匀，字最清楚。"))
+            }
+            .pickerStyle(.segmented)
+        }
+        Toggle(isOn: Binding(get: { store.showPinyin }, set: { store.setShowPinyin($0) })) {
+            Text(L10n.t("prefs.show_pinyin", fallback: "显示拼音"))
+            Text(L10n.t("prefs.show_pinyin.desc", fallback: "在候选词上方显示带声调的拼音。"))
+        }
+    }
+
+    /// What it does without: light, the cat, and the flourishes. All of it plays on the bar.
+    @ViewBuilder private var touches: some View {
+        Picker(selection: Binding(get: { store.glow }, set: { store.setGlow($0) })) {
+            ForEach(LumaGlow.allCases) { Text($0.title).tag($0) }
+        } label: {
+            Text(L10n.t("prefs.glow", fallback: "光效"))
+            Text(glowNote)
+        }
+        .pickerStyle(.segmented)
+        Picker(selection: Binding(get: { store.cat }, set: { store.setCat($0) })) {
+            ForEach(LumaCat.allCases) { Text($0.title).tag($0) }
+        } label: {
+            Text(L10n.t("prefs.cat", fallback: "小猫"))
+            Text(L10n.t("prefs.cat.desc", fallback: "从候选栏右下角探头。"))
+        }
+        .pickerStyle(.segmented)
+        Toggle(isOn: Binding(get: { store.landingLight }, set: { store.setLandingLight($0) })) {
+            Text(L10n.t("prefs.landing_light", fallback: "上屏光点"))
+            Text(L10n.t("prefs.landing_light.desc", fallback: "选好的词化作一点光，飞到光标处。"))
+        }
+        Toggle(isOn: Binding(get: { store.moments }, set: { store.setMoments($0) })) {
+            Text(L10n.t("prefs.moments", fallback: "彩蛋"))
+            Text(L10n.t("prefs.moments.desc", fallback: "写下「生日快乐」「晚安」时，光标旁会有一个小动画。每种每天最多一次。"))
+        }
     }
 
     private var glowNote: String {
@@ -476,6 +504,57 @@ private struct AppearanceTab: View {
         case .off: return L10n.t("prefs.glow.off.desc", fallback: "素净的玻璃。")
         case .soft: return L10n.t("prefs.glow.soft.desc", fallback: "浅色页面上是日光，深色页面上是月光。")
         case .flow: return L10n.t("prefs.glow.flow.desc", fallback: "极光在玻璃里慢慢流动，深色页面上更明显。")
+        }
+    }
+}
+
+/// A row that opens the rows after it. (A DisclosureGroup packs what it holds into its own row, without
+/// the form's spacing or the lines between.)
+private struct Fold: View {
+    let title: String
+    let detail: String
+    @Binding var open: Bool
+
+    var body: some View {
+        Button { withAnimation(.easeOut(duration: 0.18)) { open.toggle() } } label: {
+            LabeledContent {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(open ? 90 : 0))
+            } label: {
+                Text(title)
+                Text(detail)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(open ? .isSelected : [])
+    }
+}
+
+/// 墨色, chosen by the ink itself: a dab of each, in the colour it writes in.
+private struct InkPicker: View {
+    let store: PreferencesStore
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ForEach(LumaInk.allCases) { ink in
+                let chosen = ink == store.ink, color = Color(cgColor: ink.hue.color(scheme == .dark ? .dark : .light, sure: 1))
+                Button { store.setInk(ink) } label: {
+                    HStack(spacing: 6) {
+                        Circle().fill(color)
+                            .frame(width: 14, height: 14)
+                            .padding(3)
+                            .overlay { Circle().strokeBorder(color, lineWidth: 1.5).opacity(chosen ? 1 : 0) }
+                        Text(ink.title).foregroundStyle(chosen ? .primary : .secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
         }
     }
 }
@@ -625,7 +704,7 @@ private struct AITab: View {
             Section {
                 Toggle(isOn: Binding(get: { store.aiEnabled }, set: { store.setAIEnabled($0) })) {
                     Text(L10n.t("prefs.ai.enable", fallback: "启用 AI 辅助"))
-                    Text(L10n.t("prefs.ai.enable.desc", fallback: "打字停顿时按拼音推测流行语、人名和专业名词，固定排在候选栏右侧（8/9/0 或 Tab），不打乱已有候选。"))
+                    Text(L10n.t("prefs.ai.enable.desc", fallback: "打字停顿时按拼音推测流行语、人名和专业名词，排在最后，按 8 / 9 / 0 或 Tab 选，不打乱已有候选。"))
                 }
                 // Next to the switch it's about, before anything is switched on.
                 Label {
@@ -755,7 +834,12 @@ private struct AppListEditor: View {
     let onRemove: (String) -> Void
     var onReset: (() -> Void)? = nil
 
+    /// The ones on this Mac. The rest (password managers someone else uses) still count, but as a
+    /// number: a bundle identifier tells nobody anything.
+    private var here: [String] { apps.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil } }
+
     var body: some View {
+        let here = here
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
             Text(detail)
@@ -763,15 +847,15 @@ private struct AppListEditor: View {
                 .foregroundStyle(.secondary)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(apps, id: \.self) { bundleID in
+                    ForEach(here, id: \.self) { bundleID in
                         ExcludedAppRow(bundleID: bundleID) { onRemove(bundleID) }
                     }
                 }
                 .padding(6)
             }
-            .frame(height: apps.isEmpty ? 34 : 100)
+            .frame(height: here.isEmpty ? 34 : min(100, CGFloat(here.count) * 24 + 12))
             .overlay {
-                if apps.isEmpty {
+                if here.isEmpty {
                     Text(L10n.t("prefs.apps.empty", fallback: "（无）")).foregroundStyle(.tertiary)
                 }
             }
@@ -781,6 +865,12 @@ private struct AppListEditor: View {
 
             HStack {
                 Button(L10n.t("prefs.ai.excluded.add", fallback: "添加应用…")) { pickApps() }
+                if apps.count > here.count {
+                    Text(L10n.f("prefs.apps.elsewhere", fallback: "还有 %d 个没装在这台 Mac 上", apps.count - here.count))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 4)
+                }
                 Spacer()
                 if let onReset {
                     Button(L10n.t("prefs.ai.excluded.reset", fallback: "恢复默认"), action: onReset)
@@ -795,7 +885,6 @@ private struct AppListEditor: View {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.level = .floating + 1
         guard panel.runModal() == .OK else { return }
         for url in panel.urls {
             if let bundleID = Bundle(url: url)?.bundleIdentifier { onAdd(bundleID) }
@@ -805,8 +894,10 @@ private struct AppListEditor: View {
 
 // MARK: - Tips Tab
 
-/// What the keys do and what the marks on candidates mean, which the panel itself never says.
+/// What the keys do and what the marks mean, in the style in use, which the style itself never says.
 private struct TipsTab: View {
+    let inline: Bool
+
     private struct Tip: Identifiable {
         let keys: [String]
         let text: String
@@ -819,7 +910,8 @@ private struct TipsTab: View {
             Tip(keys: [L10n.t("tips.key.space", fallback: "空格"), "1–9"], text: L10n.t("tips.commit", fallback: "上屏选中的候选 / 对应编号的候选")),
             Tip(keys: ["←", "→"], text: L10n.t("tips.move", fallback: "移动选中项（竖排时用 ↑ ↓）")),
             Tip(keys: ["-", "="], text: L10n.t("tips.page", fallback: "翻页，也可以用 Page Up / Page Down 或点翻页箭头")),
-            Tip(keys: ["⇥", "8 9 0"], text: L10n.t("tips.ai", fallback: "选 AI 候选：候选栏最右端、竖线后面的那几个")),
+            Tip(keys: ["⇥", "8 9 0"], text: inline ? L10n.t("tips.ai.inline", fallback: "选 AI 候选：带 ✦ 的那几个")
+                : L10n.t("tips.ai", fallback: "选 AI 候选：候选栏最右端、竖线后面的那几个")),
             Tip(keys: ["↩"], text: L10n.t("tips.return", fallback: "把打出的字母原样上屏")),
             Tip(keys: ["esc"], text: L10n.t("tips.escape", fallback: "取消输入")),
             Tip(keys: ["⌥", "…"], text: L10n.t("tips.option", fallback: "输入键盘布局里的符号，比如 ⌥[ 是 “")),
@@ -840,13 +932,27 @@ private struct TipsTab: View {
                     }
                 }
             }
-            Section(L10n.t("tips.section.marks", fallback: "候选上的标记")) {
-                mark(Text("词").font(.system(size: 16.5)),
-                     L10n.t("tips.mark.lead", fallback: "透镜下的词会放大一点：按空格上屏的就是它"))
-                mark(Image(systemName: "sparkle").font(.system(size: 9, weight: .bold)).foregroundStyle(LumenStyle.accent),
-                     L10n.t("tips.mark.ai", fallback: "AI 推测的读法"))
-                mark(Circle().fill(LumenStyle.accent).frame(width: 5, height: 5),
-                     L10n.t("tips.mark.typo", fallback: "纠正了手误的候选；显示拼音时，改过的音节也是这个颜色"))
+            if inline {
+                Section(L10n.t("tips.section.inline", fallback: "行里的字")) {
+                    mark(HStack(spacing: 0) { sample("月", 1); sample("光", InlineReader.growing) },
+                         L10n.t("tips.inline.pale", fallback: "淡一点的，是正在打的那个字，还可能变"))
+                    mark(HStack(spacing: 0) { sample("现", 1); sample("za", 1) },
+                         L10n.t("tips.inline.held", fallback: "音节没打完时先留着字母，前面的字不动"))
+                    mark(HStack(alignment: .top, spacing: 2) { Text(verbatim: "2").font(.system(size: 9, weight: .medium)); Text(verbatim: "越广").font(.system(size: 15)) }
+                            .foregroundStyle(.secondary),
+                         L10n.t("tips.inline.rest", fallback: "手停一下，别的读法才出现；按数字或点一下选它"))
+                    mark(Text(verbatim: "月光").font(.system(size: 15)).overlay(alignment: .bottom) { Rectangle().fill(tint(1)).frame(height: 1.5).offset(y: 2) },
+                         L10n.t("tips.inline.line", fallback: "染不了色的底上，改在字下画一道细线"))
+                }
+            } else {
+                Section(L10n.t("tips.section.marks", fallback: "候选上的标记")) {
+                    mark(Text("词").font(.system(size: 16.5)),
+                         L10n.t("tips.mark.lead", fallback: "透镜下的词会放大一点：按空格上屏的就是它"))
+                    mark(Image(systemName: "sparkle").font(.system(size: 9, weight: .bold)).foregroundStyle(LumenStyle.accent),
+                         L10n.t("tips.mark.ai", fallback: "AI 推测的读法"))
+                    mark(Circle().fill(LumenStyle.accent).frame(width: 5, height: 5),
+                         L10n.t("tips.mark.typo", fallback: "纠正了手误的候选；显示拼音时，改过的音节也是这个颜色"))
+                }
             }
             Section(L10n.t("tips.section.learning", fallback: "它会记住")) {
                 Text(L10n.t("tips.learning", fallback: "同一个读音你常选哪个词、某个词后面常接哪个词、选过的 AI 候选，都记在本机，下次直接排在前面。可以在「输入」和「AI 辅助」里清除。"))
@@ -854,6 +960,16 @@ private struct TipsTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    @Environment(\.colorScheme) private var scheme
+
+    private func tint(_ sure: Double) -> Color {
+        Color(cgColor: LumaSettings.ink.hue.color(scheme == .dark ? .dark : .light, sure: sure))
+    }
+
+    private func sample(_ text: String, _ sure: Double) -> some View {
+        Text(verbatim: text).font(.system(size: 15)).foregroundStyle(tint(sure))
     }
 
     private func mark(_ symbol: some View, _ text: String) -> some View {
@@ -902,14 +1018,9 @@ private struct ExcludedAppRow: View {
                     .frame(width: 16, height: 16)
                     .foregroundStyle(.secondary)
             }
-            Text(info.name)
+            Text((info.name as NSString).deletingPathExtension)
                 .lineLimit(1)
-            if info.name != bundleID {
-                Text(bundleID)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+                .help(bundleID)
             Spacer()
             Button(action: onRemove) {
                 Image(systemName: "minus.circle.fill")

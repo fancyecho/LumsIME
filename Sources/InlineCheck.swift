@@ -47,7 +47,7 @@ final class InlineCheck {
                 after(0.05) { [self] in
                     field.photograph("\(folder)/\(one.name)-1.png")
                     after(1.0) { [self] in
-                        let face = engine.face, shown = field.marked
+                        let face = engine.face, shown = field.marked, inked = InlineSurface.shared.inked
                         field.photograph("\(folder)/\(one.name)-2.png")
                         press(" ", engine)
                         after(0.03) { [self] in
@@ -55,10 +55,10 @@ final class InlineCheck {
                             after(0.45) { [self] in
                                 field.photograph("\(folder)/\(one.name)-4.png")
                                 let inserted = field.inserted, left = InlineSurface.shared.isUp
-                                // In the line stands exactly what Space writes, and nothing stays behind.
-                                let right = face == one.expects && !inserted.isEmpty && (face == .bar || shown == inserted) && !left
+                                // In the line stands exactly what Space writes, coloured, and nothing stays behind.
+                                let right = face == one.expects && !inserted.isEmpty && (face == .bar || shown == inserted && inked) && !left
                                 if !right { failures += 1 }
-                                rows.append("\(right ? "ok  " : "BAD ") \(one.name.padding(toLength: 22, withPad: " ", startingAt: 0)) \(face.rawValue)\(face == one.expects ? "" : " (expected \(one.expects.rawValue))")  line [\(shown)] wrote [\(inserted)]\(left ? " LEFT BEHIND" : "")\(field.remarks)  \(String(format: "%.1f ms a key, slowest %.1f", times.sorted()[times.count / 2], times.max() ?? 0))")
+                                rows.append("\(right ? "ok  " : "BAD ") \(one.name.padding(toLength: 22, withPad: " ", startingAt: 0)) \(face.rawValue)\(face == one.expects ? "" : " (expected \(one.expects.rawValue))")  line [\(shown)] wrote [\(inserted)]\(left ? " LEFT BEHIND" : "")\(face == .inline && !inked ? " NOT COLOURED" : "")\(field.remarks)  \(String(format: "%.1f ms a key, slowest %.1f", times.sorted()[times.count / 2], times.max() ?? 0))")
                                 times = []
                                 engine.close()
                                 field.close()
@@ -69,6 +69,12 @@ final class InlineCheck {
                 }
             }
         }
+    }
+
+    /// Runs `body` as soon as `done` holds, or after `most` seconds.
+    private func until(_ most: Double, _ done: @escaping () -> Bool, _ body: @escaping () -> Void) {
+        if done() || most <= 0 { return body() }
+        after(0.04) { [self] in until(most - 0.04, done, body) }
     }
 
     private func after(_ seconds: Double, _ body: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: body) }
@@ -93,12 +99,14 @@ final class InlineCheck {
         engine.sink = field
         field.ready { [self] in
             type("yueguang", into: engine) { [self] in
-                after(1) { [self] in
+                until(3, { !InlineSurface.shared.windows.isEmpty }) { [self] in
                     let before = InlineSurface.shared.windows.map(\.frame.minX).min() ?? 0
                     field.window.setFrameOrigin(NSPoint(x: field.window.frame.minX + 77, y: field.window.frame.minY - 31))
                     after(0.16) { [self] in
                         let gone = InlineSurface.shared.windows.isEmpty
-                        after(0.4) { [self] in
+                        // (It waits for the page to be still; how long that takes to notice depends on how
+                        // busy the Mac is, so this waits for it rather than for a set time.)
+                        until(2, { !InlineSurface.shared.windows.isEmpty }) { [self] in
                             let now = InlineSurface.shared.windows.map(\.frame.minX).min() ?? 0
                             field.photograph("\(folder)/moves.png")
                             let right = gone && abs(now - before - 77) < 1.5

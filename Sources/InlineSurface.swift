@@ -19,6 +19,8 @@ final class InlineSurface {
         var sure: Double
         /// Nothing stands here yet: the next character will.
         var ahead = false
+        /// Its end, where the caret may lie over it (see PageLayers.tip), in whole pixels.
+        var tip: ClosedRange<CGFloat>?
     }
 
     private init() {
@@ -35,6 +37,8 @@ final class InlineSurface {
     private var hue = PageLayers.Hue.red
 
     var isUp: Bool { ink.isVisible || side.isVisible }
+    /// The word being composed has its colour on.
+    var inked: Bool { ink.isVisible && !tints.isEmpty }
 
     // MARK: The word
 
@@ -50,9 +54,10 @@ final class InlineSurface {
             for tint in next {
                 let r = tint.rect.offsetBy(dx: -box.minX, dy: -box.minY)
                 // A little below the letters too: some apps draw their own line there, which reddens with them.
-                let frame = CGRect(x: r.minX, y: r.minY - 2, width: r.width, height: r.height + 3)
-                for layer in PageLayers.tint(frame, hue: hue, sure: tint.sure, line: !tint.ahead) {
-                    layer.setValue(tint.rect.minX, forKey: "luma.x")
+                let frame = CGRect(x: r.minX, y: r.minY - 2, width: max(1, (tint.tip?.lowerBound ?? tint.rect.maxX) - tint.rect.minX), height: r.height + 3)
+                let tip = tint.tip.map { CGRect(x: $0.lowerBound - box.minX, y: frame.minY, width: $0.upperBound - $0.lowerBound, height: frame.height) }
+                for layer in PageLayers.tint(frame, hue: hue, sure: tint.sure, line: !tint.ahead) + (tip.map { PageLayers.tip($0, hue: hue, sure: tint.sure) } ?? []) {
+                    layer.setValue(layer.frame.minX + box.minX, forKey: "luma.x")
                     layer.setValue(tint.rect.midY, forKey: "luma.y")
                     root.addSublayer(layer)
                 }
@@ -305,12 +310,14 @@ struct InlineNotes: Equatable {
         let words = NSFont.systemFont(ofSize: n), strong = NSFont.systemFont(ofSize: n, weight: .semibold)
         let digits = NSFont.monospacedDigitSystemFont(ofSize: max(9.5, (n * 0.58).rounded()), weight: .medium)
         let slot = digits.pointSize * 0.66 + 3, gap = n, row = big ? n + 2 : max(end.height, n * 1.12)
-        func width(_ text: String) -> CGFloat { max(n * 2, ceil((text as NSString).size(withAttributes: [.font: strong]).width)) }
         func brief(_ r: Reading) -> String { (r.ai ? "✦" : "") + (r.text.count > 8 ? r.text.prefix(7) + "…" : r.text) }
 
         // As many rows as it takes: one, or two beside big type or in a narrow window.
         let arrows = more.back || more.on ? n * 1.9 : 0
         var per = big ? min(3, others.count) : others.count
+        // (In rows, words line up in columns two characters wide at least. In one row each takes its own
+        // width, so the space between any two is the same.)
+        func width(_ text: String) -> CGFloat { max(per < others.count ? n * 2 : 0, ceil((text as NSString).size(withAttributes: [.font: strong]).width)) }
         func columns() -> [CGFloat] { (0..<per).map { c in others.enumerated().filter { $0.offset % per == c }.map { width(brief($0.element.1)) }.max() ?? 0 } }
         func total() -> CGFloat { columns().reduce(0) { $0 + slot + $1 + gap } - gap + arrows }
         while total() > room.width - 40, per > 2 { per = (per + 1) / 2 }

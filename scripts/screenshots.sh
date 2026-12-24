@@ -38,5 +38,10 @@ shoot glow-flow-dark --appearance dark --glow flow --flow-at 2.5 --layout horizo
 shoot glow-flow-light --appearance light --glow flow --flow-at 2.5 --layout horizontal
 # Vertical candidate layout
 shoot vertical-dark --appearance dark --layout vertical --glow flow --flow-at 2.5 --cat always
+# 描红, typed into real text fields off screen
+INLINE=$(mktemp -d)
+$BIN --inline-check $INLINE --only text-end,text-dark --style inline --ink red >/dev/null 2>&1
+for pair in end:light dark:dark; do sips -c 160 1000 --cropOffset 20 0 $INLINE/text-${pair%:*}-2.png --out $OUT/inline-${pair#*:}.png >/dev/null; done
+rm -rf $INLINE
 # Typo correction: "mieyoushijian" → 没有时间.
 shoot typo-lumen-dark --appearance dark --glow off --layout horizontal --type mieyoushijian --pinyin

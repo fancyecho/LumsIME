@@ -51,3 +51,8 @@ echo "== daily sentence eval"
 models=(vendor/models/*.gram(N))
 if (( $#models )); then mode=with; else mode=without; fi  # eval_daily.sh links the model when it's there
 python3 scripts/check_eval.py tests/daily/floors.tsv "$TMP/eval.txt" $mode
+
+echo "== 描红: how still the line stays"
+LUMA_USER_DIR=$PWD/build/daily/user "$BIN" --steady tests/daily/daily.tsv 2>/dev/null | tail -2 | tee "$TMP/steady.txt"
+[[ $mode == with ]] && most=23 || most=30  # sentences where a character changed and changed back, in %
+awk -F'\t' -v most=$most 'END { if ($4 + 0 > most) { print "UNSTEADY: " $4 " of sentences there and back, at most " most "%"; exit 1 } }' "$TMP/steady.txt"

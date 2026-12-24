@@ -1,8 +1,26 @@
 import AppKit
 
 /// A small alert that floats over the app being typed in without taking the focus from it.
+///
+/// One nobody asked for keeps out of the way: it waits until the keyboard has been still for a while
+/// and comes up in the corner, where the system's own notifications do, not over the middle of the
+/// page; and only on the desktop, never over something that fills the screen.
 @MainActor
 final class Notice: NSObject {
+    /// Runs `body` once nobody has typed for `rest` seconds.
+    static func whenIdle(rest: TimeInterval = 8, _ body: @escaping @MainActor () -> Void) {
+        let still = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+        guard still < rest else { return body() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(1, rest - still)) { whenIdle(rest: rest, body) }
+    }
+
+    /// Puts an alert's window in the corner, on this desktop alone.
+    static func tuck(_ window: NSWindow) {
+        window.collectionBehavior = [.moveToActiveSpace]
+        guard let screen = NSScreen.main?.visibleFrame else { return }
+        window.setFrameOrigin(NSPoint(x: screen.maxX - window.frame.width - 16, y: screen.maxY - window.frame.height - 16))
+    }
+
     struct Choice {
         let title: String
         var act: () -> Void = {}
@@ -13,7 +31,8 @@ final class Notice: NSObject {
 
     var isUp: Bool { alert != nil }
 
-    func show(_ title: String, _ body: String, style: NSAlert.Style = .informational, choices: [Choice]) {
+    /// `asked`: it answers something the user just did, so it may stand in the middle.
+    func show(_ title: String, _ body: String, style: NSAlert.Style = .informational, asked: Bool, choices: [Choice]) {
         close()
         let alert = NSAlert()
         alert.icon = NSImage(named: "luma") ?? NSApp.applicationIconImage
@@ -35,7 +54,9 @@ final class Notice: NSObject {
             panel.becomesKeyOnlyIfNeeded = true
         }
         window.center()
+        if !asked { Self.tuck(window) }
         window.orderFrontRegardless()
+        if !asked { Self.tuck(window) }  // (an alert takes its real width as it comes up)
         self.alert = alert
         self.choices = choices
     }
@@ -73,7 +94,7 @@ final class DeployNotice {
     func present() {
         notice.show(L10n.t("deploy.failed.title", fallback: "词库载入失败"),
                     L10n.t("deploy.failed.body", fallback: "多半是配置文件里有格式错误。改好之前，Luma 会继续用上一次的词库。改好后，在输入法菜单里选「重新载入词库」。"),
-                    style: .warning,
+                    style: .warning, asked: true,
                     choices: [.init(title: L10n.t("prefs.open_config", fallback: "打开配置文件夹"), act: openConfig),
                               .init(title: L10n.t("updater.btn.ok", fallback: "好"))])
     }
@@ -95,13 +116,14 @@ final class GrammarOffer {
     func schedule(after delay: TimeInterval = 30) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard !LumaSettings.grammarModelChosen, !GrammarModel.underWay else { return }
-            if Rime.shared.isDeploying { self?.schedule(after: 15) } else { self?.present() }
+            if Rime.shared.isDeploying { self?.schedule(after: 15) } else { Notice.whenIdle { self?.present() } }
         }
     }
 
     func present() {
         notice.show(L10n.t("grammar.offer.title", fallback: "要下载语法模型吗？"),
                     L10n.t("grammar.offer.body", fallback: "它让长句更准，「吧 / 把」「在 / 再」也更少出错。约 390 MB，会在不限流量的网络下后台下载，只在这台 Mac 上使用。\n\n不下载也能正常打字，以后可以在设置里打开。"),
+                    asked: false,
                     choices: [.init(title: L10n.t("grammar.offer.yes", fallback: "下载"), act: { Self.answer(true) }),
                               .init(title: L10n.t("grammar.offer.no", fallback: "不用了"), act: { Self.answer(false) })])
     }

@@ -84,6 +84,8 @@ enum PageLayers {
         }
     }
 
+    private static let lightPaper = 0.74, darkPaper = 0.40
+
     /// Colours the writing inside `frame` and leaves its paper alone.
     ///
     /// Lightening ink up to red can't change paper whose red is higher still, and darkening it down
@@ -96,8 +98,8 @@ enum PageLayers {
         let inside = CGRect(origin: .zero, size: frame.size), reach = max(18, frame.height * 1.2), round = blur(reach), warm = hue.light.x > 128
         // On white, a page's own black letters pull the reading down to about 0.8 (large, heavy ones
         // more, so it's taken from further round them).
-        let (lr, lg): (Float, Float) = warm ? (1, 0) : (0.5, 0.5), paperIsLight = 0.74
-        let inkOver = 0.40, redOver = warm ? 0.62 : 0.46  // past these, coral (or pale blue) would darken the paper itself
+        let (lr, lg): (Float, Float) = warm ? (1, 0) : (0.5, 0.5), paperIsLight = lightPaper
+        let inkOver = darkPaper, redOver = warm ? 0.62 : 0.46  // past these, coral (or pale blue) would darken the paper itself
         let light = backdrop(frame, [round, reading(lr, lg, 0), gate(paperIsLight, hue.color(.light, sure: sure))], blend: "lightenBlendMode", margin: reach * 2)
         let dark = backdrop(frame, [round, reading(0, -0.5, -0.5, base: 1), gate(1 - inkOver, hue.color(.dark, sure: sure))], blend: "darkenBlendMode", margin: reach * 2)
         dark.mask = backdrop(inside, [round, reading(-1, 0, 0, base: 1), gate(1 - redOver)], margin: reach * 2)
@@ -112,6 +114,19 @@ enum PageLayers {
             return line
         }
         return [light, dark] + lines
+    }
+
+    /// The word's last point, where the caret may already lie over the character: only what is as good as
+    /// black (or, on a dark page, white) takes the colour there, so a stroke that runs to the very end of
+    /// its place keeps no black tip and the caret keeps its own colour, whichever it is.
+    static func tip(_ frame: CGRect, hue: Hue, sure: Double) -> [CALayer] {
+        let inside = CGRect(origin: .zero, size: frame.size), reach = max(18, frame.height * 1.2), warm = hue.light.x > 128, third: Float = 1 / 3
+        // (0.57: the darkest accent colour a caret can have, green, comes to 0.556.)
+        let light = backdrop(frame, [reading(-third, -third, -third, base: 1), gate(0.57, hue.color(.light, sure: sure))])
+        light.mask = backdrop(inside, [blur(reach), warm ? reading(1, 0, 0) : reading(0.5, 0.5, 0), gate(lightPaper)], margin: reach * 2)
+        let dark = backdrop(frame, [reading(third, third, third), gate(0.72, hue.color(.dark, sure: sure))])
+        dark.mask = backdrop(inside, [blur(reach), reading(-third, -third, -third, base: 1), gate(1 - darkPaper)], margin: reach * 2)
+        return [light, dark]
     }
 
     /// Shows only what lies right of `front` in one of `tint`'s layers, fading in over `soft`: the ink

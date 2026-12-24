@@ -101,7 +101,7 @@ enum LumaSettings {
     static var glass: LumaGlass {
         get {
             if let arg = argument("--glass"), let glass = LumaGlass(rawValue: arg) { return glass }
-            return UserDefaults.standard.string(forKey: "glass").flatMap(LumaGlass.init) ?? .liquid
+            return UserDefaults.standard.string(forKey: "glass").flatMap(LumaGlass.init) ?? .frosted
         }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "glass") }
     }
@@ -354,6 +354,8 @@ enum Syllables {
     static func warmUp() {
         DispatchQueue.global(qos: .userInitiated).async { _ = table.all.count }
     }
+
+    static func isWhole(_ syllable: String) -> Bool { table.all.contains(syllable) }
 
     /// Whether a longer syllable begins with this one ("gu": gua, guang).
     static func canGrow(_ syllable: String) -> Bool { table.open.contains(syllable) }

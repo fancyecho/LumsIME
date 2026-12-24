@@ -77,7 +77,7 @@ final class Updater: NSObject {
             if Self.isVersion(release.version, newerThan: Self.currentVersion) {
                 available = release
                 if userInitiated || LumaSettings.skippedVersion != release.version {
-                    present(.offer(release), focus: userInitiated)
+                    if userInitiated { present(.offer(release)) } else { Notice.whenIdle { self.present(.offer(release), focus: false) } }
                 }
             } else if userInitiated {
                 present(.upToDate)
@@ -363,7 +363,8 @@ final class Updater: NSObject {
     private var stepLabel: NSTextField?
     private var progressBar: NSProgressIndicator?
 
-    /// `focus` makes the prompt key (for things the user just asked for); automatic offers only float.
+    /// `focus` makes the prompt key (for things the user just asked for); automatic offers only float,
+    /// in the corner.
     private func present(_ prompt: Prompt, focus: Bool = true) {
         let alert = NSAlert()
         alert.icon = NSImage(named: "luma") ?? NSApp.applicationIconImage
@@ -409,12 +410,17 @@ final class Updater: NSObject {
         let w = alert.window
         w.level = .floating
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        w.center()
+        if focus { w.center() } else { Notice.tuck(w) }
         if let panel = w as? NSPanel {
             panel.styleMask.insert(.nonactivatingPanel)  // never pull focus away from the app being typed in
             panel.becomesKeyOnlyIfNeeded = !focus
         }
-        if focus { w.makeKeyAndOrderFront(nil) } else { w.orderFrontRegardless() }
+        if focus {
+            w.makeKeyAndOrderFront(nil)
+        } else {
+            w.orderFrontRegardless()
+            Notice.tuck(w)
+        }
         window = w
         retained = alert
     }
