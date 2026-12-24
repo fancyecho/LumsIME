@@ -12,6 +12,8 @@ final class InlineCheck {
         let name: String
         let expects: LumaStyle
         var keys = "yueguang"
+        /// Whether the other readings belong in the word's own line; nil where either will do.
+        var beside: Bool?
         let make: () -> CheckField
     }
 
@@ -47,7 +49,7 @@ final class InlineCheck {
                 after(0.05) { [self] in
                     field.photograph("\(folder)/\(one.name)-1.png")
                     after(1.0) { [self] in
-                        let face = engine.face, shown = field.marked, inked = InlineSurface.shared.inked, noted = InlineSurface.shared.noted
+                        let face = engine.face, shown = field.marked, inked = InlineSurface.shared.inked, noted = InlineSurface.shared.noted && (one.beside == nil || one.beside == InlineSurface.shared.beside)
                         field.photograph("\(folder)/\(one.name)-2.png")
                         if one.name == "chat-short" {
                             InlineSurface.shared.point(at: .word(1))
@@ -63,7 +65,7 @@ final class InlineCheck {
                                 // In the line stands exactly what Space writes, coloured, with the other readings by it, and nothing stays behind.
                                 let right = face == one.expects && !inserted.isEmpty && (face == .bar || shown == inserted && inked && noted) && !left
                                 if !right { failures += 1 }
-                                rows.append("\(right ? "ok  " : "BAD ") \(one.name.padding(toLength: 22, withPad: " ", startingAt: 0)) \(face.rawValue)\(face == one.expects ? "" : " (expected \(one.expects.rawValue))")  line [\(shown)] wrote [\(inserted)]\(left ? " LEFT BEHIND" : "")\(face == .inline && !inked ? " NOT COLOURED" : "")\(face == .inline && !noted ? " NO OTHER READINGS" : "")\(field.remarks)  \(String(format: "%.1f ms a key, slowest %.1f", times.sorted()[times.count / 2], times.max() ?? 0))")
+                                rows.append("\(right ? "ok  " : "BAD ") \(one.name.padding(toLength: 22, withPad: " ", startingAt: 0)) \(face.rawValue)\(face == one.expects ? "" : " (expected \(one.expects.rawValue))")  line [\(shown)] wrote [\(inserted)]\(left ? " LEFT BEHIND" : "")\(face == .inline && !inked ? " NOT COLOURED" : "")\(face == .inline && !noted ? " OTHER READINGS MISSING OR MISPLACED" : "")\(field.remarks)  \(String(format: "%.1f ms a key, slowest %.1f", times.sorted()[times.count / 2], times.max() ?? 0))")
                                 times = []
                                 engine.close()
                                 field.close()
@@ -235,9 +237,12 @@ final class InlineCheck {
             // The first word goes over the end of the line, which tells where the line ends; by the second it's known.
             chat("chat-edge", "这件事我想了很久，还是觉得应该先把原来的方案做完再", keys: "shuozhejianshiqing"),
             chat("chat-near", "这件事我想了很久，还是觉得应该先把", keys: "yueguang"),
+            Case(name: "chat-tail", expects: .inline, beside: false) {
+                WebField("<div style='width:432px;border:1px solid #d3d1cb;border-radius:22px;padding:11px 54px 11px 16px;font:15px/22px -apple-system'><div id=e contenteditable style='outline:0'><span id=at>昨晚的</span><span>很好看</span></div></div><script>\(edit)</script>")
+            },
             chat("chat-late", "这件事我想了很久，还是觉得应该先把原来的", keys: "yueguang"),
             // With the line Chromium draws under text being composed, where it draws it.
-            Case(name: "lined", expects: .inline) {
+            Case(name: "lined", expects: .inline, beside: true) {
                 WebField("<div id=e contenteditable style='outline:0;font:15px/22px -apple-system'>昨晚的</div><div style='position:absolute;left:69px;top:45px;width:30px;height:1px;background:#1a1a19'></div><script>\(edit)</script>", lined: true)
             },
             // An editor that paints its own page and keeps the real field out of sight.
@@ -278,7 +283,7 @@ class CheckField: TextSink {
     /// The field sets its text on its next frame, not at once (every engine but AppKit).
     var sets: Double { 0 }
     let line = SystemLine()
-    var page: PageClient? { direct.map { SystemPageClient(field: $0, line: line, sets: sets) } }
+    var page: PageClient? { direct.map { SystemPageClient(field: $0, line: line, sets: sets, zeroed: underlines) } }
 
     func show() {
         window.setFrameOrigin(Self.corner)
@@ -377,13 +382,18 @@ final class SystemLine {
 @MainActor
 struct SystemPageClient: PageClient {
     let field: PageClient, line: SystemLine, sets: Double
+    /// Says that what's composed begins at the very beginning, as Chromium does in some fields.
+    var zeroed = false
 
     var lifted: Bool? {
         get { line.lifted }
         nonmutating set { line.lifted = newValue }
     }
     func refresh() -> Bool { line.forget(); return true }
-    func composedRange() -> NSRange { field.composedRange() }
+    func composedRange() -> NSRange {
+        let told = field.composedRange()
+        return zeroed && told.location != NSNotFound ? NSRange(location: 0, length: told.length) : told
+    }
     func selection() -> NSRange { field.selection() }
     func text(in range: NSRange) -> String? { field.text(in: range) }
 

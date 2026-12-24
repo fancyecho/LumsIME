@@ -297,7 +297,7 @@ final class InlineComposer {
         if let last = tints.last?.rect {
             // (A stroke may run past its place, as in a full field, whose text is squeezed; unless that's
             // where the next character is.)
-            let past: CGFloat = after == .writing ? 0 : 1
+            let past: CGFloat = after == .writing || after == .tail ? 0 : 1
             tints[tints.count - 1].tip = ((last.maxX - 1) * 2).rounded(.down) / 2 ... ((last.maxX + past) * 2).rounded(past > 0 ? .up : .toNearestOrAwayFromZero) / 2
             if after.clear, line.caret == nil, !settled, !full {
                 tints.append(.init(rect: NSRect(x: last.maxX + 3.5, y: last.minY, width: geometry.em * 1.1, height: last.height), sure: InlineReader.growing, ahead: true))
@@ -311,7 +311,7 @@ final class InlineComposer {
             let list = page.candidates.enumerated().map { InlineNotes.Reading(text: $1.text, label: $1.label, other: $1.ai, seconded: $1.seconded, lane: $0 >= lane) }
             let lineStart = geometry.rects(begins..<text.utf16.count, in: text).last?.minX ?? geometry.end.minX
             LumaSettings.trace("notes: end \(end), line \(geometry.end), size \(size), em \(geometry.em)")
-            let place = InlineNotes.Place(end: end, lineStart: lineStart, size: size, follows: after == .writing || full, alone: after == .nothing || after == .unknown,
+            let place = InlineNotes.Place(end: end, lineStart: lineStart, size: size, follows: after == .writing || after == .tail || full, alone: [.nothing, .tail, .unknown].contains(after),
                                           next: after == .writing || after == .newLine ? sink.nextLine() : nil, room: room,
                                           edge: window.flatMap { InlineMargins.shared.edge(app: app, window: $0.frame, x: end.maxX, em: geometry.em) })
             let notes = InlineNotes.readings(list, chosen: page.highlighted, screen: screen, more: more, awaits: awaits, at: place, pick: { [weak self] in self?.pick?($0) })

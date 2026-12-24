@@ -41,6 +41,8 @@ final class InlineSurface {
     var isUp: Bool { ink.isVisible || side.isVisible }
     /// The other readings stand beside it.
     var noted: Bool { side.isVisible && shown?.kind == .readings }
+    /// They stand in the word's own line.
+    var beside: Bool { noted && ink.isVisible && abs(side.frame.midY - ink.frame.midY) < ink.frame.height / 2 }
     /// The word being composed has its colour on.
     var inked: Bool { ink.isVisible && !tints.isEmpty }
 

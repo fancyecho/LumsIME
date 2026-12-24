@@ -535,6 +535,29 @@ private func inlineTests(_ check: (@autoclosure () -> Bool, String) -> Void) {
     reader.reset()
     check(reader.read(state("yg", "y g"), lead: "一个", settled: false).text == "yg", "line: an abbreviation shows its letters while typing")
     check(reader.read(state("hello", "hello"), lead: nil, settled: false).text.replacingOccurrences(of: " ", with: "") == "hello", "line: no candidates, the letters")
+    // What comes after the caret
+    struct Page: PageClient {
+        var document: String, composed: NSRange, caret: Int
+        var lifted: Bool? { get { nil } nonmutating set {} }
+        func composedRange() -> NSRange { composed }
+        func selection() -> NSRange { NSRange(location: caret, length: 0) }
+        func rect(of range: NSRange) -> (rect: NSRect, covered: NSRange) { (.zero, range) }
+        func line(at index: Int) -> (rect: NSRect, font: NSFont?) { (.zero, nil) }
+        func text(in range: NSRange) -> String? {
+            let all = document as NSString
+            return range.location < all.length ? all.substring(with: NSIntersectionRange(range, NSRange(location: 0, length: all.length))) : nil
+        }
+        func refresh() -> Bool { true }
+    }
+    func after(_ document: String, _ composed: Int, _ caret: Int = 5) -> InlineFollowing {
+        Page(document: document, composed: NSRange(location: composed, length: 2), caret: caret).following()
+    }
+    check(after("昨晚的月光", 3) == .nothing, "after: nothing")
+    check(after("昨晚的月光", 0) == .nothing, "after: nothing, though Chromium says it's composed from the beginning")
+    check(after("昨晚的月光很好看", 3) == .tail && after("昨晚的月光很好看\n", 3) == .tail, "after: the end of all there is")
+    check(after("昨晚的月光很好看\n楼下的猫", 3) == .writing, "after: more, and a line below")
+    check(after("昨晚的月光\n楼下的猫", 3) == .newLine, "after: a line below")
+
     check(abs(InlineComposer.hold([0.1, 0.1, 0.1]) - 0.16) < 0.001 && InlineComposer.hold([0.4, 0.5, 0.6]) == 0.28, "hold: about a key's time")
     // The notes beside it
     check(InlineNotes.brief("越广", beside: "月光") == "越广", "notes: a short one is whole")

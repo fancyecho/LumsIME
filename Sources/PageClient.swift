@@ -82,23 +82,32 @@ extension PageClient {
     }
 
     /// What comes after the caret, when the field will say.
+    /// Where the text goes on after what's being composed. (Chromium may say that it's composed from the very
+    /// beginning, whatever comes before it, while the caret is told rightly: the further of the two it is.)
+    private var onward: Int? {
+        let composed = composedRange(), chosen = selection()
+        let ends = [composed.location != NSNotFound && composed.length > 0 ? NSMaxRange(composed) : nil, chosen.location != NSNotFound ? NSMaxRange(chosen) : nil]
+        return ends.compactMap { $0 }.max()
+    }
+
     func following() -> InlineFollowing {
-        let composed = composedRange(), end = composed.location != NSNotFound && composed.length > 0 ? NSMaxRange(composed) : selection().location
-        guard end != NSNotFound else { return .unknown }
+        guard let end = onward else { return .unknown }
         guard let next = text(in: NSRange(location: end, length: 1)) else {
             // Nothing there. That it can read at all is told by the character before.
             return end > 0 && text(in: NSRange(location: end - 1, length: 1))?.isEmpty == false ? .nothing : .unknown
         }
         guard let first = next.first else { return .nothing }
-        return first.isNewline ? .newLine : .writing
+        if first.isNewline { return .newLine }
+        // The last few characters of all: whatever is below isn't writing.
+        if let rest = text(in: NSRange(location: end, length: 40)), rest.count <= 12, !rest.dropLast(rest.last?.isNewline == true ? 1 : 0).contains(where: \.isNewline) { return .tail }
+        return .writing
     }
 }
 
 extension PageClient {
     /// Where the next line of writing stands below the caret's, when the field tells it.
     func nextLine() -> NSRect? {
-        let composed = composedRange(), end = composed.location != NSNotFound && composed.length > 0 ? NSMaxRange(composed) : selection().location
-        guard end != NSNotFound, let lifted else { return nil }
+        guard let end = onward, let lifted else { return nil }
         let (here, covered) = rect(of: NSRange(location: end, length: 400))
         guard covered.location == end, (1..<400).contains(covered.length), here.height > 0 else { return nil }
         let next = rect(of: NSRange(location: NSMaxRange(covered), length: 1)).rect
@@ -130,6 +139,8 @@ extension PageClient {
 enum InlineFollowing: Equatable {
     /// More of the same line.
     case writing
+    /// A few more characters, and then nothing: no line below.
+    case tail
     /// The line ends here, and there's more below.
     case newLine
     /// The end of the text.
