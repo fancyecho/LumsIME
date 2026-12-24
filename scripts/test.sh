@@ -18,10 +18,11 @@ echo "== unit tests & selftest"
 LUMA_USER_DIR="$TMP/u1" "$BIN" --test --selftest 2>/dev/null
 
 # probe <name> <user dir> <args…>: runs a key probe and compares it with tests/probes/<name>.txt.
+# (With the candidate bar, whichever style is chosen on this Mac.)
 probe() {
   local name=$1 dir=$2; shift 2
   local out="$TMP/$name.txt" golden="tests/probes/$name.txt"
-  LUMA_USER_DIR="$dir" "$BIN" "$@" 2>/dev/null | grep -v '^deployed' > "$out"
+  LUMA_USER_DIR="$dir" "$BIN" --style bar "$@" 2>/dev/null | grep -v '^deployed' > "$out"
   if [[ ${UPDATE_GOLDEN:-0} == 1 ]]; then
     cp "$out" "$golden"
     echo "   $name: golden updated"

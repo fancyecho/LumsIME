@@ -6,10 +6,43 @@ protocol TextSink: AnyObject {
     func insert(_ text: String)
     func setMarked(_ text: NSAttributedString, caret: Int)
     func caretRect() -> NSRect
+    /// The caret as a word is about to begin, before anything is put in the line.
+    func wordBegins() -> NSRect
     func markedAttributes() -> [NSAttributedString.Key: Any]
     /// Up to `count` characters just before the caret (or the text being composed), read from
     /// the document; nil when the app doesn't share it.
     func textBeforeCaret(_ count: Int) -> String?
+    /// For 描红 (see InlineComposer): where the text being composed stands, as the field tells it.
+    func inlineAnswers(_ text: String, start: NSRect?, window: NSRect?) -> InlineAnswers
+    /// The window the field is in, given a point in it, and where that window is later on.
+    func pageWindow(at point: CGPoint) -> PageWindow?
+    func pageFrame(of id: CGWindowID) -> NSRect?
+    /// What comes after the caret.
+    func following() -> InlineFollowing
+    /// Where the next line of writing stands below the caret's, when the field tells it.
+    func nextLine() -> NSRect?
+    /// The size of the type at the caret, when the field tells it.
+    func fontSize() -> CGFloat?
+    /// How far past its answers the last character may reach.
+    var slack: CGFloat { get }
+    /// Attributes that leave the composed text as plain as the rest.
+    func plainAttributes() -> [NSAttributedString.Key: Any]
+    /// All it answers, in numbers, for the log.
+    func inventory(length: Int) -> String
+}
+
+/// A sink that can't be asked anything gets the candidate bar.
+extension TextSink {
+    func wordBegins() -> NSRect { caretRect() }
+    func inlineAnswers(_ text: String, start: NSRect?, window: NSRect?) -> InlineAnswers { InlineAnswers() }
+    func pageWindow(at point: CGPoint) -> PageWindow? { PageWindow.at(point) }
+    func pageFrame(of id: CGWindowID) -> NSRect? { PageWindow.frame(of: id) }
+    func following() -> InlineFollowing { .unknown }
+    func nextLine() -> NSRect? { nil }
+    func fontSize() -> CGFloat? { nil }
+    var slack: CGFloat { 0 }
+    func plainAttributes() -> [NSAttributedString.Key: Any] { markedAttributes() }
+    func inventory(length: Int) -> String { "" }
 }
 
 /// Per-client input logic: feeds keys to a Rime session and reflects the result in the sink and panel.
@@ -37,6 +70,19 @@ final class InputEngine {
     private var context = TypingContext()
     /// The text before the caret as the current input began, from the document or Luma's record.
     private var compositionContext: String?
+
+    /// Where the word being typed is shown. Decided afresh for each word: 描红 if it's chosen and the
+    /// field can carry it, else the candidate bar.
+    private(set) var face = LumaStyle.bar
+    private lazy var inline: InlineComposer = {
+        let composer = InlineComposer()
+        composer.refused = { [weak self] why in self?.fallBack(why) }
+        composer.restated = { [weak self] in self?.restate(.choose) }
+        return composer
+    }()
+    /// What the last key did, for 描红's sense of whether the hand is writing or choosing.
+    private var cause = InlineComposer.Cause.type
+    private var lastInput = ""
 
     init() {
         resetObserver = NotificationCenter.default.addObserver(
@@ -71,10 +117,12 @@ final class InputEngine {
         laneStart = 0
         arranged = false
         aiHighlight = nil
+        endInline()
         CandidatePanel.shared.hide(for: self)
     }
 
     func close() {
+        endInline()
         if session != 0 { Rime.shared.destroy(session) }
         session = 0
         assistTask?.cancel()
@@ -104,11 +152,14 @@ final class InputEngine {
         Rime.shared.setOption(session, "luma_typo_off", !LumaSettings.typoCorrection)
         Rime.shared.setOption(session, "emoji", LumaSettings.emoji)
         Rime.shared.setOption(session, "ascii_punct", !LumaSettings.chinesePunctuation)
-        let isHorizontal = LumaSettings.layout == .horizontal
+        let isHorizontal = !vertical
         Rime.shared.setOption(session, "_horizontal", isHorizontal)
         Rime.shared.setOption(session, "_linear", isHorizontal)
         optionsStale = false
     }
+
+    /// The candidates stand one under another. (描红's stand in a line, whatever the bar does.)
+    private var vertical: Bool { LumaSettings.layout == .vertical && face == .bar }
 
     /// A text field came into focus. If its mode (中 or A) isn't the one last on screen, say so at
     /// the caret, so typing never starts in the wrong one unawares.
@@ -287,6 +338,7 @@ final class InputEngine {
     /// Commits whatever is being composed, e.g. when focus leaves the text field.
     func commitPending() {
         guard Rime.shared.exists(session), Rime.shared.state(session).isComposing else {
+            endInline()
             CandidatePanel.shared.hide(for: self)
             return
         }
@@ -301,12 +353,16 @@ final class InputEngine {
             pick = nil
             quietCommit = false
         }
+        var wrote = false
         if let text = Rime.shared.consumeCommit(session) {
+            wrote = true
             LumaSettings.debugLog("  commit [\(text)]")
             sink.insert(text)
             hasMarked = false
             didCommit(text)
-            if !quietCommit {
+            if face == .inline {
+                quietCommit ? inline.end(clearing: true) : self.wrote()
+            } else if !quietCommit {
                 CandidatePanel.shared.land(text, pick: pick, at: sink.caretRect(), for: self)
                 followLanding()
             }
@@ -318,12 +374,13 @@ final class InputEngine {
             if compositionContext == nil {
                 compositionContext = sink.textBeforeCaret(TypingContext.limit) ?? context.current
                 if !st.isAscii, !AISettings.isExcluded(clientBundleID) { AIAssist.shared.warmUp() }
+                chooseFace(sink, caret: wrote ? nil : sink.wordBegins())
             }
-            let (text, caret) = Syllables.respace(st.preedit, caret: st.caret)
-            sink.setMarked(NSAttributedString(string: text, attributes: sink.markedAttributes()), caret: caret)
+            if face == .bar { markLetters(st) }  // (描红 marks the word itself, once the page is arranged)
             hasMarked = true
         } else {
             compositionContext = nil
+            endInline()
             if hasMarked {
                 sink.setMarked(NSAttributedString(string: ""), caret: 0)
                 hasMarked = false
@@ -337,6 +394,74 @@ final class InputEngine {
             CandidatePanel.shared.toast(chinese: !st.isAscii, near: sink.caretRect())
         }
         lastAscii = st.isAscii
+    }
+
+    private func markLetters(_ st: RimeState) {
+        guard let sink else { return }
+        let (text, caret) = Syllables.respace(st.preedit, caret: st.caret)
+        sink.setMarked(NSAttributedString(string: text, attributes: sink.markedAttributes()), caret: caret)
+    }
+
+    // MARK: - 描红
+
+    /// A word begins: 描红 if the user wants it and it stands a chance here. The field then has the
+    /// last word (see InlineComposer).
+    private func chooseFace(_ sink: TextSink, caret: NSRect?) {
+        let wanted = LumaSettings.style == .inline && PageLayers.works && !NSWorkspace.shared.isVoiceOverEnabled
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency && InlineApps.shared.worthTrying(clientBundleID)
+        setFace(wanted ? .inline : .bar)
+        guard wanted else { return }
+        lastInput = ""
+        inline.begin(in: sink, app: clientBundleID, caret: caret)
+        CandidatePanel.shared.hide(for: self)
+    }
+
+    private func setFace(_ next: LumaStyle) {
+        guard face != next else { return }
+        face = next
+        if LumaSettings.layout == .vertical { applyOptions() }
+    }
+
+    /// This field can't carry it: the word goes on in the candidate bar, letters in the line, as if it
+    /// had begun there.
+    private func fallBack(_ why: InlineRefusal) {
+        guard face == .inline, Rime.shared.exists(session) else { return }
+        InlineApps.shared.note(why, in: clientBundleID)
+        setFace(.bar)
+        let st = Rime.shared.state(session)
+        guard st.isComposing else { return }
+        markLetters(st)
+        showPanel(st)
+    }
+
+    /// Shows the same input again, as the hand rests or chooses.
+    private func restate(_ cause: InlineComposer.Cause) {
+        guard face == .inline, Rime.shared.exists(session) else { return }
+        self.cause = cause
+        let st = Rime.shared.state(session)
+        if st.isComposing { showPanel(st) }
+        self.cause = .type
+    }
+
+    private func wrote() {
+        if inline.works { InlineApps.shared.note(nil, in: clientBundleID) }
+        inline.written()
+        // Part of the input is still being composed: it goes on from here as a word of its own.
+        if let sink, Rime.shared.state(session).isComposing { inline.begin(in: sink, app: clientBundleID, caret: nil) }
+    }
+
+    private func endInline() {
+        guard face == .inline else { return }
+        if hasMarked { inline.end(clearing: true) }
+        setFace(.bar)
+    }
+
+    /// What this key did to the input, as 描红 needs to know it.
+    private func effect(_ st: RimeState) -> InlineComposer.Cause {
+        defer { lastInput = st.input }
+        if cause == .choose || st.pageNo > 0 || highlightTouched { return .choose }
+        if st.input == lastInput { return .choose }
+        return st.input.count < lastInput.count ? .delete : .type
     }
 
     /// Asks the app where its caret is a few times over the next moments, while the committed
@@ -384,7 +509,11 @@ final class InputEngine {
             laneStart = 0
             arranged = false
             aiHighlight = nil
-            panel.hide(for: self)
+            if face == .inline, st.isComposing {
+                inline.show(st, page: st, lead: nil, cause: effect(st), pick: { _ in })
+            } else {
+                panel.hide(for: self)
+            }
             return
         }
         currentPageSize = max(1, st.pageSize)
@@ -434,6 +563,17 @@ final class InputEngine {
         }
         page.highlighted = aiHighlight.flatMap { entries.firstIndex(of: .ai($0)) }
             ?? entries.firstIndex(of: .rime(highlighted)) ?? 0
+        if face == .inline {
+            // (Highlighting another candidate changes what Rime has in the line.)
+            inline.show(Rime.shared.state(session), page: page, lead: page.candidates[safe: page.highlighted]?.text,
+                        whole: aiHighlight != nil, cause: effect(st)) { [weak self] entry in
+                switch entry {
+                case .word(let index): self?.choose(index)
+                case .page(let delta): self?.turnPage(delta)
+                }
+            }
+            return
+        }
         panel.show(page, pending: assistPending, lane: entries.count > laneStart ? laneStart : nil,
                    near: sink.caretRect(), for: self,
                    onSelect: { [weak self] index in self?.choose(index) },
@@ -473,7 +613,6 @@ final class InputEngine {
             noteChoice(st.candidates[safe: st.highlighted]?.text)
             return nil  // Rime takes its highlighted candidate
         case 0xff51, 0xff53, 0xff52, 0xff54:  // Left/Right (horizontal) or Up/Down (vertical)
-            let vertical = LumaSettings.layout == .vertical
             let isStep = vertical ? (sym == 0xff52 || sym == 0xff54) : (sym == 0xff51 || sym == 0xff53)
             guard isStep else { return nil }
             let step = (sym == 0xff53 || sym == 0xff54) ? 1 : -1
@@ -592,8 +731,12 @@ final class InputEngine {
         sink.insert(text)
         hasMarked = false
         didCommit(text)
-        CandidatePanel.shared.land(text, pick: pick, at: sink.caretRect(), for: self)
-        followLanding()
+        if face == .inline {
+            wrote()
+        } else {
+            CandidatePanel.shared.land(text, pick: pick, at: sink.caretRect(), for: self)
+            followLanding()
+        }
         refresh()
     }
 }

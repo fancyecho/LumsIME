@@ -1,10 +1,16 @@
 #!/bin/zsh
 # Renders the panel in dark and light mode via the playground and saves docs/images/*.png.
+# Uses scratch dictionaries, so the pictures show no one's learned words and leave none behind.
 set -euo pipefail
 cd "${0:A:h}/.."
 BIN=build/LumaIME.app/Contents/MacOS/LumaIME
 OUT=docs/images
 mkdir -p $OUT
+if [[ -z ${LUMA_USER_DIR:-} ]]; then
+  export LUMA_USER_DIR=$(mktemp -d)
+  trap 'rm -rf "$LUMA_USER_DIR"' EXIT
+  $BIN --deploy >/dev/null 2>&1
+fi
 
 # shoot <name> <playground args…>
 shoot() {
@@ -31,6 +37,6 @@ shoot glow-soft-light --appearance light --glow soft --layout horizontal
 shoot glow-flow-dark --appearance dark --glow flow --flow-at 2.5 --layout horizontal
 shoot glow-flow-light --appearance light --glow flow --flow-at 2.5 --layout horizontal
 # Vertical candidate layout
-shoot vertical-dark --appearance dark --layout vertical --glow flow --flow-at 2.5
+shoot vertical-dark --appearance dark --layout vertical --glow flow --flow-at 2.5 --cat always
 # Typo correction: "mieyoushijian" → 没有时间.
 shoot typo-lumen-dark --appearance dark --glow off --layout horizontal --type mieyoushijian --pinyin

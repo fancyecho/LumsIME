@@ -257,6 +257,7 @@ func runUnitTests() {
         let engine = InputEngine()
         let sink = Sink()
         engine.sink = sink
+        let saved = UserDefaults.standard.object(forKey: "chinesePunctuation")  // the user's own, if this Mac has Luma
         LumaSettings.chinesePunctuation = false
         for ch in "nihao" { _ = engine.handle(key(String(ch), 0xffff)) }
         // (Rime commits the word and leaves the ASCII comma to the app.)
@@ -266,7 +267,7 @@ func runUnitTests() {
         for ch in "nihao" { _ = engine.handle(key(String(ch), 0xffff)) }
         _ = engine.handle(key(",", 43))
         check(sink.text == "你好你好，", "punctuation back on: a Chinese comma (got \(sink.text))")
-        UserDefaults.standard.removeObject(forKey: "chinesePunctuation")
+        UserDefaults.standard.set(saved, forKey: "chinesePunctuation")
         engine.close()
         HabitMemory.shared.clear()
     }
@@ -283,16 +284,70 @@ func runUnitTests() {
     // 16a. The lens magnifies the word under it and glides it on
     typealias M = LensMagnification
     func near(_ a: CGFloat, _ b: Double) -> Bool { abs(Double(a) - b) < 0.0005 }
-    check(near(M.scale(lens: 2, index: 2, width: 40, vertical: false), 1.1), "lens: the word under it, a tenth larger")
-    check(near(M.scale(lens: 2, index: 3, width: 40, vertical: false), 1.0), "lens: the next word, as it is")
-    check(near(M.scale(lens: 2.5, index: 2, width: 40, vertical: false), 1.05)
-          && near(M.scale(lens: 2.5, index: 3, width: 40, vertical: false), 1.05), "lens: halfway, both half magnified")
-    check(near(M.scale(lens: 0, index: 0, width: 120, vertical: false), 1.05), "lens: a long word grows 3 pt a side at most")
-    check(near(M.scale(lens: 0, index: 0, width: 120, vertical: true), 1.1), "lens: down the card, room to grow")
+    check(near(M.scale(lens: 2, index: 2, width: 40, room: 6), 1.1), "lens: what is under it, a tenth larger")
+    check(near(M.scale(lens: 2, index: 3, width: 40, room: 6), 1.0), "lens: the next word, as it is")
+    check(near(M.scale(lens: 2.5, index: 2, width: 40, room: 6), 1.05)
+          && near(M.scale(lens: 2.5, index: 3, width: 40, room: 6), 1.05), "lens: halfway, both half magnified")
+    check(near(M.scale(lens: 0, index: 0, width: 120, room: 6), 1.05), "lens: a long word grows 3 pt a side at most")
+    check(near(M.scale(lens: 0, index: 0, width: 120, room: 12), 1.1), "lens: down the card, room to grow")
+    check(near(M.scale(lens: 0, index: 0, width: 240, room: 12), 1.05), "lens: down the card, never past the cell")
     let stretch = LensStretch.keyframes, top = stretch.firstIndex(of: stretch.max()!)!
     check(stretch.allSatisfy { $0 >= 1 } && stretch.last == 1
           && zip(stretch[top...], stretch[top...].dropFirst()).allSatisfy { $0 >= $1 },
           "lens stretch: drawn out, then back in once, never past its size or out again")
+
+    // 16aa. Feelings are read from whole phrases, never from words that happen to hold one
+    for text in ["不开心", "不喜欢", "不喜欢你", "困难", "贫困", "积累", "累计", "睡眠不足", "我想你应该先看看", "想你帮个忙", "必胜客",
+                 "感谢信", "谢谢但不用了", "他睡了", "可爱你", "加油站", "没说晚安", "他说生日快乐", "节哀", "哈哈镜"] {
+        check(Mood.of(text) == nil, "no flourish for \(text) (got \(Mood.of(text).map(\.rawValue) ?? "-"))")
+        check(CatFace.of(text) == .calm, "the cat stays calm at \(text) (got \(CatFace.of(text)))")
+    }
+    for (text, mood) in [("生日快乐", Mood.celebrate), ("祝你生日快乐！", .celebrate), ("祝小明生日快乐", .celebrate), ("恭喜你", .celebrate),
+                         ("晚安", .goodnight), ("妈妈晚安", .goodnight), ("我先睡了", .goodnight), ("我想你了", .love), ("我也爱你", .love),
+                         ("大家加油", .cheer), ("哈哈哈哈", .laugh), ("笑死我了", .laugh), ("谢谢你", .thanks), ("非常感谢", .thanks), ("🎉", .celebrate)] {
+        check(Mood.of(text) == mood, "a flourish for \(text) (got \(Mood.of(text).map(\.rawValue) ?? "-"))")
+    }
+    for (text, face) in [("好困", CatFace.sleepy), ("晚安", .sleepy), ("太开心了", .happy), ("哈哈", .happy), ("我好喜欢", .happy),
+                         ("天哪", .surprised), ("不会吧", .surprised)] {
+        check(CatFace.of(text) == face, "the cat at \(text): \(face) (got \(CatFace.of(text)))")
+    }
+
+    // 16ab. Text size: the standard size is exactly the design's measures, and the rest follow it
+    let plain = LumenStyle(dark: false), big = LumenStyle(dark: false, size: .huge)
+    check(plain.radius == 15 && plain.cellPadding.leading == 9 && plain.labelGap == 5, "size: standard measures as designed")
+    check(big.radius == 22 && big.cellPadding.leading > plain.cellPadding.leading, "size: the glass grows with its words (got \(big.radius))")
+
+    // 16ab-2. Liquid glass only where the system has it, and never against the accessibility settings
+    check(LumenStyle(dark: false).liquid == LumaGlass.liquidWorks, "glass: liquid by default where it works")
+    check(!LumenStyle(dark: false, glass: .frosted).liquid, "glass: frosted when chosen")
+    let opaque = LumenStyle(dark: false, access: PanelAccessibility(reduceTransparency: true))
+    check(!opaque.liquid && opaque.solid && opaque.inkPivot == 0.58, "glass: Reduce Transparency gives a plain plate and its ink")
+    check(!LumenStyle(dark: true, access: PanelAccessibility(increaseContrast: true)).liquid, "glass: Increase Contrast too")
+
+    // 16ac. What says AI assist is thinking: one mark, never two
+    let thinker = PanelModel()
+    thinker.showPinyin = false
+    thinker.aiPending = true
+    func mark(_ cat: LumaCat, pinyin: Bool = false) -> PanelModel.ThinkingMark {
+        thinker.cat = cat
+        thinker.showPinyin = pinyin
+        return thinker.thinkingMark
+    }
+    check(mark(.thinking) == .cat && mark(.off) == .spark && mark(.always) == .none, "thinking: the cat, else a spark")
+    check(mark(.off, pinyin: true) == .none, "thinking: the pinyin line has its own spark")
+    thinker.laneStart = 1
+    check(mark(.thinking) == .none, "thinking: over once an answer is on the bar")
+
+    // 16ad. Both languages have every string
+    func strings(_ language: String) -> [String: String] {
+        Bundle.main.path(forResource: "Localizable", ofType: "strings", inDirectory: nil, forLocalization: language)
+            .flatMap { NSDictionary(contentsOfFile: $0) as? [String: String] } ?? [:]
+    }
+    let zh = strings("zh-Hans"), en = strings("en")
+    check(!zh.isEmpty && Set(zh.keys) == Set(en.keys), "strings: the same keys in both (differ: \(Set(zh.keys).symmetricDifference(en.keys).sorted()))")
+    func formats(_ s: String) -> [String] { ["%@", "%d", "%%"].flatMap { f in Array(repeating: f, count: s.components(separatedBy: f).count - 1) } }
+    let odd = zh.keys.filter { formats(zh[$0]!) != formats(en[$0] ?? "") }.sorted()
+    check(odd.isEmpty, "strings: the same placeholders in both (differ: \(odd))")
 
     // 16b. Release notes in the reader's language, styled, without the install instructions
     let notes = """
@@ -320,6 +375,8 @@ func runUnitTests() {
     let styled = ReleaseNotes.attributed(notes, chinese: true).string
     check(!styled.contains("**") && !styled.contains("`") && styled.contains("•"), "notes: Markdown styled, not shown (got \(styled))")
 
+    inlineTests(check)
+
     // 17. Rime lifecycle safety: shutdown guards session queries without crashing
     Rime.shared.shutdown()
     check(!Rime.shared.isReady, "Rime not ready after shutdown")
@@ -330,4 +387,127 @@ func runUnitTests() {
 
     print("unit tests: \(passed) passed, \(failed) failed")
     if failed > 0 { exit(1) }
+}
+
+/// 描红: what stands in the line, and whether a field's answers can be believed. The numbers are what
+/// real fields answered (AppKit, WebKit, Electron 43, Qt as its source has it).
+@MainActor
+private func inlineTests(_ check: (@autoclosure () -> Bool, String) -> Void) {
+    let screen = NSRect(x: 0, y: 0, width: 1512, height: 982)
+    func answers(_ marked: Int?, _ runs: [(CGFloat, CGFloat, CGFloat, CGFloat, Range<Int>)], last: NSRect? = nil, start: NSRect? = nil, window: NSRect? = nil) -> InlineAnswers {
+        InlineAnswers(marked: marked, runs: runs.map { .init(rect: NSRect(x: $0.0, y: $0.1, width: $0.2, height: $0.3), range: $0.4) }, last: last, start: start,
+                      window: window, screens: [screen])
+    }
+    func edges(_ marked: Int?, _ places: [(CGFloat, CGFloat, CGFloat)], start: NSRect? = nil, em: CGFloat? = nil, type: CGFloat? = nil) -> InlineAnswers {
+        InlineAnswers(marked: marked, edges: places.enumerated().map { .init(rect: NSRect(x: $1.0, y: $1.1, width: 1, height: $1.2), at: $0) }, start: start,
+                      type: type, em: em, screens: [screen])
+    }
+    func verdict(_ text: String, _ a: InlineAnswers) -> String {
+        switch InlineFit.judge(text, a) {
+        case .success(let g): return "\(g.source)"
+        case .failure(let refusal): return refusal.why.rawValue
+        }
+    }
+    let start = NSRect(x: 100, y: 500, width: 0, height: 20)
+    check(verdict("月光", answers(2, [(100, 500, 33, 20, 0..<2)], last: NSRect(x: 117, y: 500, width: 16, height: 20), start: start)) == "asked", "fit: a web field")
+    check(verdict("月光", answers(2, [(92, 709, 47, 33, 0..<2)], last: NSRect(x: 116, y: 709, width: 23, height: 33))) == "asked", "fit: Electron's rounded numbers")
+    check(verdict("再去吃那家很好吃的早饭好不好呀我", answers(17, [(67, 711, 305, 24, 0..<17)])) == "notShown", "fit: a length that isn't Luma's text")
+    check(verdict("再去吃那家很好吃的早饭好不好呀我们", answers(17, [(67, 711, 305, 24, 0..<17)])) == "asked", "fit: Electron, seventeen characters")
+    check(verdict("这时候我才发现", answers(7, [(500, 520, 64, 19, 0..<4), (40, 501, 48, 19, 4..<7)], last: NSRect(x: 72, y: 501, width: 16, height: 19))) == "asked", "fit: a word over two lines")
+    check(verdict("n", answers(1, [(100, 500, 9, 20, 0..<1)], start: start)) == "asked", "fit: the first letter")
+    check(verdict("月光", answers(2, [(132, 500, 1, 22, 0..<2)], start: start)) == "travelled", "fit: a caret that has moved on tells it too (Qt)")
+    check(verdict("月光", answers(2, [(100, 500, 1, 22, 0..<2)], start: start)) == "stuck", "fit: a caret that hasn't moved")
+    check(verdict("月光", answers(2, [(20, 470, 1, 22, 0..<2)], start: start)) == "stuck", "fit: a caret on another line proves nothing")
+    check(verdict("月光", answers(2, [(0, 0, 0, 0, 0..<2)])) == "silent", "fit: no answer")
+    check(verdict("月光", answers(nil, [])) == "notShown", "fit: nothing is being composed there")
+    check(verdict("月光", answers(2, [(100, 500, 400, 20, 0..<2)])) == "nonsense", "fit: no two characters are that wide")
+    check(verdict("月光", answers(2, [(100, 500, 33, 20, 0..<2)], last: NSRect(x: 180, y: 500, width: 16, height: 20))) == "nonsense", "fit: a field that contradicts itself")
+    check(verdict("月光", answers(2, [(-5000, 500, 33, 20, 0..<2)])) == "elsewhere", "fit: a field kept off the screen")
+    check(verdict("月光", answers(2, [(900, 500, 33, 20, 0..<2)], window: NSRect(x: 50, y: 100, width: 600, height: 700))) == "elsewhere", "fit: text beyond its window")
+
+    // Character by character, with the numbers real apps gave through the system (2026-12-24)
+    let claude = NSRect(x: 117, y: 802, width: 1, height: 24)
+    if case .success(let g) = InlineFit.judge("月光", edges(2, [(117, 803, 22), (133, 803, 22)], start: claude)) {
+        check(g.source == .edges && g.em == 16 && g.runs[0].rect == NSRect(x: 117, y: 803, width: 32, height: 22) && g.sure, "edges: Electron (got \(g))")
+        check(g.rects(1..<2, in: "月光") == [NSRect(x: 133, y: 803, width: 16, height: 22)], "edges: a character has its own place")
+    } else {
+        check(false, "edges: Electron")
+    }
+    check(verdict("月", edges(1, [(60, 864, 12)], start: claude)) == "nonsense", "edges: Electron asked too soon")
+    if case .success(let g) = InlineFit.judge("月光", edges(2, [(130, 530, 21)], start: NSRect(x: 130, y: 531, width: 1, height: 20), type: 17)) {
+        check(!g.sure && g.runs[0].rect.width == 34 && g.rects(1..<2, in: "月光")[0].minX == 147, "edges: Safari doesn't tell the newest character yet, it follows on (got \(g))")
+    } else {
+        check(false, "edges: Safari")
+    }
+    check(verdict("月光", edges(2, [(178, 638, 23), (194, 638, 23)], start: NSRect(x: 178, y: 640, width: 1, height: 19.5))) == "edges", "edges: Zen")
+    check(verdict("月光", edges(2, [(500, 499, 22)], start: start)) == "nonsense", "edges: a caret further on than two characters reach")
+    check(verdict("月光", edges(2, [(100, 499, 22), (100, 499, 22)], start: start)) == "stuck", "edges: the same place for both")
+    check(verdict("月光", edges(2, [(100, 499, 22), (300, 499, 22)], start: start)) == "nonsense", "edges: no character is that wide")
+    check(verdict("月光", edges(2, [(133, 499, 22)], start: start)) == "travelled", "edges: the caret's place, not the character's")
+    check(verdict("月", edges(nil, [(100, 499, 22)], start: start)) == "notShown", "edges: one place alone doesn't show that text is there")
+    check(verdict("月光", edges(2, [(84, 499, 22), (100, 499, 22)], start: start)) == "edges", "edges: centred text begins further left")
+    if case .success(let g) = InlineFit.judge("月光里", edges(3, [(700, 500, 22), (716, 500, 22), (60, 474, 22)], start: NSRect(x: 700, y: 500, width: 1, height: 22))) {
+        check(g.runs.map(\.range) == [0..<2, 2..<3] && g.end == NSRect(x: 60, y: 474, width: 16, height: 22), "edges: a word over two lines (got \(g.runs))")
+        check(g.rects(1..<3, in: "月光里").count == 2, "edges: and its rectangles")
+    } else {
+        check(false, "edges: a word over two lines")
+    }
+    if case .success(let g) = InlineFit.judge("月g", edges(2, [(100, 499, 22)], start: start, em: 16)) {
+        check(abs(g.end.maxX - 124.96) < 0.01 && g.foreseen("月光", slack: 0)?.end.maxX == 132, "edges: letters follow by their measure, and the next word by its")
+    } else {
+        check(false, "edges: a letter at the end")
+    }
+
+    if case .success(let g) = InlineFit.judge("月光guang", answers(7, [(100, 500, 78, 20, 0..<7)])) {
+        let first = g.rects(0..<1, in: "月光guang")[0], both = g.rects(0..<2, in: "月光guang")[0]
+        check(abs(first.width - 16) < 1.5 && abs(both.width - first.width * 2) < 0.01, "fit: characters share the line by their widths (got \(first.width))")
+    } else {
+        check(false, "fit: characters and letters together")
+    }
+
+    // How an app has done
+    let defaults = UserDefaults(suiteName: "luma.inline.test")!
+    defaults.removePersistentDomain(forName: "luma.inline.test")
+    var version = "1"
+    let apps = InlineApps(defaults: defaults, version: { _ in version })
+    check(apps.worthTrying("a"), "apps: an unknown one is tried")
+    apps.note(.silent, in: "a")
+    check(apps.worthTrying("a"), "apps: one failure may be chance")
+    apps.note(.silent, in: "a")
+    check(!apps.worthTrying("a") && InlineApps(defaults: defaults, version: { _ in version }).record("a")?.why == .silent, "apps: two, and it's remembered")
+    version = "2"
+    check(apps.worthTrying("a"), "apps: asked afresh after an update")
+    check({ var r = InlineRecord(); r.note(.stuck); r.note(.stuck); let now = r.hopeless; r.day! -= 1; return now && !r.hopeless }(), "apps: and the next day")
+    apps.note(nil, in: "b"); apps.note(.stuck, in: "b"); apps.note(.stuck, in: "b"); apps.note(.stuck, in: "b")
+    check(apps.worthTrying("b"), "apps: one that has managed it is always tried")
+    apps.choose(.bar, for: "b")
+    check(!apps.worthTrying("b") && apps.barApps == ["b"], "apps: the user's word goes first")
+    check(!apps.worthTrying("com.apple.Spotlight"), "apps: a launcher keeps the letters")
+    apps.choose(.inline, for: "com.apple.Spotlight")
+    check(apps.worthTrying("com.apple.Spotlight"), "apps: unless the user says so")
+    defaults.removePersistentDomain(forName: "luma.inline.test")
+
+    // What stands in the line
+    func state(_ input: String, _ preedit: String, _ segment: NSRange? = nil) -> RimeState {
+        var st = RimeState()
+        (st.input, st.preedit, st.caret) = (input, preedit, preedit.utf16.count)
+        st.segment = segment ?? NSRange(location: 0, length: preedit.utf16.count)
+        return st
+    }
+    var reader = InlineReader()
+    check(reader.read(state("y", "y"), lead: "一", settled: false).text == "y", "line: one consonant is a letter")
+    let yue = reader.read(state("yue", "yue"), lead: "月", settled: false)
+    check(yue.text == "月" && yue.pieces.last!.sure < 1 && yue.letters == "yue", "line: the last character is still pale, its letters beside it")
+    check(reader.read(state("yueg", "yue g"), lead: "余额", settled: false).text == "月g", "line: a lone consonant changes nothing before it")
+    let guang = reader.read(state("yueguang", "yue guang"), lead: "月光", settled: false)
+    check(guang.text == "月光" && guang.pieces.map(\.sure) == [1, 0.8], "line: a finished syllable is surer (got \(guang.pieces))")
+    check(reader.read(state("yueg", "yue g"), lead: "月光", settled: true).text == "月光", "line: at rest, exactly what Space writes")
+    let part = reader.read(state("yueguang", "月guang", NSRange(location: 1, length: 5)), lead: "光", settled: true)
+    check(part.fixed == "月" && part.text == "月光", "line: what's chosen already is apart (got \(part))")
+    let short = reader.read(state("yueguang", "yue guang", NSRange(location: 0, length: 3)), lead: "月", settled: true)
+    check(short.text == "月 guang", "line: letters a short choice leaves over stay as letters (got \(short.text))")
+    reader.reset()
+    check(reader.read(state("yg", "y g"), lead: "一个", settled: false).text == "yg", "line: an abbreviation shows its letters while typing")
+    check(reader.read(state("hello", "hello"), lead: nil, settled: false).text.replacingOccurrences(of: " ", with: "") == "hello", "line: no candidates, the letters")
+    check(InlineComposer.pause([0.1, 0.1, 0.1]) == 0.34 && InlineComposer.pause([0.4, 0.5, 0.6]) == 0.76, "rest: never sooner than a third of a second, never late")
 }

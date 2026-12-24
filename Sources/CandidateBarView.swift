@@ -74,7 +74,7 @@ struct CandidateBar: View {
 
     var body: some View {
         let _ = FrameProbe.count("bar")
-        let s = LumenStyle(dark: scheme == .dark, access: access, effect: model.glow)
+        let s = LumenStyle(dark: scheme == .dark, access: access, effect: model.glow, size: model.textSize, glass: model.glass)
         let motion = FlowMotion(style: s, reduceMotion: model.reduceMotion, shown: model.live)
         content(s, motion, .frame)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
@@ -97,12 +97,7 @@ struct CandidateBar: View {
                         // The cat rides the glass, not the words: when the bar grows or shrinks
                         // it moves with the glass's own edge, on the same spring, so it never
                         // jumps ahead of it with each key or stands outside it.
-                        .overlay(alignment: .bottomTrailing) {
-                            if model.companion {
-                                catCompanion(s, motion)
-                                    .padding(.trailing, 10)
-                            }
-                        }
+                        .overlay { CatCorner(model: model, style: s, motion: motion, animated: animated) }
                         // Room is taken at once, with the words that need it, so nothing spills past
                         // the edge and the cat arrives with it; it is given back gently.
                         .animation(animated && !model.barGrowing ? .spring(response: 0.32, dampingFraction: 1) : nil,
@@ -121,38 +116,6 @@ struct CandidateBar: View {
                         .accessibilityHidden(true)
                 }
             }
-    }
-
-    /// The cat bathed in a whisper of the glass's current light (rim light) so it belongs to
-    /// the same optical world as the panel.
-    @ViewBuilder
-    private func catCompanion(_ s: LumenStyle, _ motion: FlowMotion) -> some View {
-        let thinking = model.aiPending && model.laneStart == nil
-        if s.effect == .flow {
-            TimelineView(.animation(minimumInterval: 1.0 / 15, paused: motion.paused)) { context in
-                let rim = Spectrum.color(at: motion.time(context.date) / Spectrum.period, lightness: 0.80, chroma: 0.18)
-                CatView(look: catLook, face: catFace, thinking: thinking, rise: model.catRise,
-                        moving: animated, accent: s.accent, rimColor: rim, rimStrength: 0.55)
-                    .animation(animated ? .spring(response: 0.35, dampingFraction: 0.75) : nil, value: catLook)
-            }
-        } else {
-            let rim: Color = s.effect == .soft ? s.softTint : .white
-            let strength: Double = s.effect == .soft ? 0.55 : 0.22
-            CatView(look: catLook, face: catFace, thinking: thinking, rise: model.catRise,
-                    moving: animated, accent: s.accent, rimColor: rim, rimStrength: strength)
-                .animation(animated ? .spring(response: 0.35, dampingFraction: 0.75) : nil, value: catLook)
-        }
-    }
-
-    /// The cat's view of the bar: where the chosen word is (-1 far to its left), and its face.
-    private var catLook: CGFloat {
-        let count = model.laneStart ?? model.candidates.count
-        guard count > 1 else { return -0.3 }
-        return -1 + 0.85 * CGFloat(min(model.highlighted, count - 1)) / CGFloat(count - 1)
-    }
-
-    private var catFace: CatFace {
-        model.candidates.indices.contains(model.highlighted) ? CatFace.of(model.candidates[model.highlighted].text) : .calm
     }
 
     private func content(_ s: LumenStyle, _ motion: FlowMotion, _ pass: Pass) -> some View {
@@ -174,52 +137,37 @@ struct CandidateBar: View {
             }
             HStack(alignment: .center, spacing: 0) {
                 horizontalCells(s, motion, pass)
-                if !model.showPinyin && model.aiPending && model.laneStart == nil && !model.companion {
-                    Image(systemName: "sparkle")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(pass == .frame ? s.accent : .clear)
-                        .symbolEffect(.pulse, options: .repeating, isActive: pass == .frame && model.live && !model.reduceMotion)
-                        .padding(.horizontal, 4)
-                }
-                PageMark(model: model, pass: pass)
-                if model.companion {
+                PageMark(model: model, style: s, pass: pass)
+                if model.cat == .always {
                     // Room for the cat, in every pass so they all lay out alike. The cat itself
                     // sits on the glass (see body), not here.
-                    Color.clear.frame(width: CatView.size.width + 6, height: 1)
+                    Color.clear.frame(width: s.pt(CatView.size.width + 6), height: 1)
                 }
             }
         }
-        // Without the pinyin line the candidates sit evenly in the glass.
-        .padding(model.showPinyin ? s.outerPadding : EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
+        .padding(model.showPinyin ? s.outerPadding : s.barePadding)
     }
 
     private func verticalContent(_ s: LumenStyle, _ motion: FlowMotion, _ pass: Pass) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: s.pt(4)) {
             if model.showPinyin {
                 HeaderLine(model: model, style: s, pass: pass)
                     .padding(.horizontal, s.headerInset)
             }
             verticalCells(s, motion, pass)
-            if model.hasPrev || model.hasNext || model.companion || (!model.showPinyin && model.aiPending && model.laneStart == nil) {
-                HStack(spacing: 6) {
-                    if !model.showPinyin && model.aiPending && model.laneStart == nil && !model.companion {
-                        Image(systemName: "sparkle")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(pass == .frame ? s.accent : .clear)
-                            .symbolEffect(.pulse, options: .repeating, isActive: pass == .frame && model.live && !model.reduceMotion)
-                            .padding(.leading, 8)
-                    }
-                    PageMark(model: model, pass: pass, horizontal: true)
-                    Spacer(minLength: 8)
-                    if model.companion {
-                        Color.clear.frame(width: CatView.size.width + 6, height: 18)
-                    }
+            // The foot of the card: arrows at one end, and the cat's corner at the other, which it
+            // always has to itself.
+            if model.hasPrev || model.hasNext || model.cat == .always || model.thinkingMark != .none {
+                HStack(spacing: s.pt(6)) {
+                    PageMark(model: model, style: s, pass: pass, horizontal: true)
+                    Spacer(minLength: s.pt(8))
+                    Color.clear.frame(width: s.pt(CatView.size.width + 6), height: s.pt(18))
                 }
-                .padding(.top, 2)
+                .padding(.top, s.pt(2))
             }
         }
-        .frame(minWidth: 168)
-        .padding(EdgeInsets(top: model.showPinyin ? 10 : 7, leading: 6, bottom: 7, trailing: 6))
+        .frame(minWidth: s.pt(168))
+        .padding(EdgeInsets(top: s.pt(model.showPinyin ? 10 : 7), leading: s.pt(6), bottom: s.pt(7), trailing: s.pt(6)))
     }
 
     /// A correction's light takes the colour the lens has: 流光's hue of the moment, 柔光's tint, or
@@ -256,8 +204,8 @@ struct CandidateBar: View {
                     HStack(spacing: 0) {
                         Capsule()
                             .fill(pass == .frame ? s.accent.opacity(0.45) : .clear)
-                            .frame(width: 1, height: 16)
-                            .padding(.horizontal, 3)
+                            .frame(width: 1, height: s.pt(16))
+                            .padding(.horizontal, s.pt(3))
                         if model.laneCompact {
                             LaneSpark(selected: model.highlighted >= split, style: s, pass: pass)
                                 .modifier(CellHit(index: split, model: model, pass: pass))
@@ -353,15 +301,20 @@ struct CandidateBar: View {
 
 // MARK: - Subviews
 
-/// The lens magnifies the word under it, as a lens would: by a tenth where it rests, less and
-/// less over one word's distance, so as the lens glides the word it leaves settles back while
-/// the one it reaches swells, on the lens's own spring. Only how it's drawn changes, never the
-/// layout: nothing beside it moves. Across the bar a word grows about its middle, and a long one
-/// by no more than 3 pt a side, so it never meets its number; down the card it grows to the right.
+/// The lens magnifies what is under it, as a lens would, the word and its number alike, so the space
+/// between them grows too instead of closing up: by a tenth where it rests, less and less over one
+/// word's distance, so as the lens glides the word it leaves settles back while the one it reaches
+/// swells, on the lens's own spring. Only how it's drawn changes, never the layout: nothing beside
+/// it moves. It grows into the cell's own padding and never past it, about its middle across the
+/// bar and to the right down the card.
 struct Magnify: ViewModifier, Animatable {
     var lens: Double
     let index: Int
     let vertical: Bool
+    /// How much wider it may get, in points (see LensMagnification).
+    let room: CGFloat
+    /// Down the card, where the word begins: it grows from there, so the words' edges stay in line.
+    var pivot: CGFloat = 0
 
     var animatableData: Double {
         get { lens }
@@ -369,25 +322,24 @@ struct Magnify: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
-        let lens = self.lens, index = self.index, vertical = self.vertical
+        let lens = self.lens, index = self.index, vertical = self.vertical, room = self.room, pivot = self.pivot
         return content.visualEffect { effect, proxy in
-            effect.scaleEffect(LensMagnification.scale(lens: lens, index: index, width: proxy.size.width, vertical: vertical),
-                               anchor: vertical ? .leading : .center)
+            effect.scaleEffect(LensMagnification.scale(lens: lens, index: index, width: proxy.size.width, room: room),
+                               anchor: vertical ? UnitPoint(x: pivot / max(proxy.size.width, 1), y: 0.5) : .center)
         }
     }
 }
 
-/// How much the lens magnifies a word (see Magnify).
+/// How much the lens magnifies an entry (see Magnify).
 enum LensMagnification {
     nonisolated static let power = 0.1
 
-    /// The scale of word `index` (`width` points wide) with the lens at `lens` (a panel index,
-    /// fractional while it glides).
-    nonisolated static func scale(lens: Double, index: Int, width: CGFloat, vertical: Bool) -> CGFloat {
+    /// The scale of entry `index`, `width` points wide with its number, with the lens at `lens` (a
+    /// panel index, fractional while it glides), when it may grow wider by no more than `room`.
+    nonisolated static func scale(lens: Double, index: Int, width: CGFloat, room: CGFloat) -> CGFloat {
         let near = max(0, 1 - abs(lens - Double(index)))
         let under = near * near * (3 - 2 * near)
-        let room = vertical ? power : min(power, 6 / max(Double(width), 1))
-        return CGFloat(1 + room * under)
+        return CGFloat(1 + min(power, Double(room) / max(Double(width), 1)) * under)
     }
 }
 
@@ -424,14 +376,14 @@ private struct HeaderLine: View {
             let color = syllable.corrected ? (pass == .frame ? s.accent : Color.clear) : pass.ink(s.headerLead)
             return line + Text(i == 0 ? "" : " ") + Text(syllable.text).foregroundStyle(color)
         }
-        HStack(spacing: 5) {
+        HStack(spacing: s.pt(5)) {
             (lead + Text(joint + h.rest).foregroundStyle(pass.ink(s.headerRest)))
                 .font(s.headerFont)
                 .tracking(s.headerTracking)
                 .lineLimit(1)
-            if model.aiPending {
+            if model.aiPending && model.cat == .off {  // else the cat says so
                 Image(systemName: "sparkle")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 8 * s.scale, weight: .semibold))
                     .foregroundStyle(pass == .frame ? s.accent : .clear)
                     .symbolEffect(.pulse, options: .repeating, isActive: pass == .frame && model.live && !model.reduceMotion)
                     .transition(.opacity)
@@ -469,48 +421,51 @@ private struct CandidateCell: View {
         // with the light still behind it, it first faded and then, the light gone, stood out
         // again, a flicker as it shrank.
         let inkGlide = selected || glide == nil ? glide : .spring(response: 0.42, dampingFraction: 1).delay(0.03)
-        HStack(alignment: .firstTextBaseline, spacing: s.labelGap) {
-            Text(item.label)
-                .font(s.labelFont)
-                .monospacedDigit()
-                .frame(minWidth: vertical ? 10 : nil, alignment: .trailing)
-                .foregroundStyle(pass.inkColor())
-                .opacity(pass.inkOpacity(selected ? s.labelSelected : s.label))
-                .animation(inkGlide, value: moveToken)
-            Group {
-                if revised.isEmpty {
-                    Text(item.text).font(font)
-                        .foregroundStyle(item.isEmoji ? ink : pass.inkColor())
-                        .opacity(item.isEmoji ? 1 : pass.inkOpacity(selected ? 1 : s.word))
-                        .animation(inkGlide, value: moveToken)
-                } else {
-                    RevisedWord(text: item.text, revised: revised, progress: reviseProgress, font: font, ink: ink,
-                                light: correctionLight, pass: pass)
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if pass == .frame {
-                    if item.ai {
-                        Image(systemName: "sparkle")
-                            .font(.system(size: 7, weight: .bold))
-                            .foregroundStyle(s.accent)
-                            .opacity(selected ? 1 : 0.8)
-                            .offset(x: 7, y: 0)
-                    } else if item.corrected != nil {
-                        Circle()
-                            .fill(s.accent)
-                            .frame(width: 4, height: 4)
-                            .opacity(selected ? 1 : 0.75)
-                            .offset(x: 5, y: 2)
+        HStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: s.labelGap) {
+                Text(item.label)
+                    .font(s.labelFont)
+                    .monospacedDigit()
+                    .frame(minWidth: vertical ? s.pt(10) : nil, alignment: .trailing)
+                    .foregroundStyle(pass.inkColor())
+                    .opacity(pass.inkOpacity(selected ? s.labelSelected : s.label))
+                    .animation(inkGlide, value: moveToken)
+                Group {
+                    if revised.isEmpty {
+                        Text(item.text).font(font)
+                            .foregroundStyle(item.isEmoji ? ink : pass.inkColor())
+                            .opacity(item.isEmoji ? 1 : pass.inkOpacity(selected ? 1 : s.word))
+                            .animation(inkGlide, value: moveToken)
+                    } else {
+                        RevisedWord(text: item.text, revised: revised, progress: reviseProgress, font: font, ink: ink,
+                                    light: correctionLight, pass: pass)
                     }
                 }
+                .overlay(alignment: .topTrailing) {
+                    if pass == .frame {
+                        if item.ai {
+                            Image(systemName: "sparkle")
+                                .font(.system(size: 7 * s.scale, weight: .bold))
+                                .foregroundStyle(s.accent)
+                                .opacity(selected ? 1 : 0.8)
+                                .offset(x: s.pt(7), y: 0)
+                        } else if item.corrected != nil {
+                            Circle()
+                                .fill(s.accent)
+                                .frame(width: s.pt(4), height: s.pt(4))
+                                .opacity(selected ? 1 : 0.75)
+                                .offset(x: s.pt(5), y: s.pt(2))
+                        }
+                    }
+                }
+                if !item.comment.isEmpty {
+                    Text(item.comment)
+                        .font(s.commentFont)
+                        .foregroundStyle(pass.ink(selected ? s.labelSelected : s.label))
+                }
             }
-            .modifier(Magnify(lens: lens, index: index, vertical: vertical))
-            if !item.comment.isEmpty {
-                Text(item.comment)
-                    .font(.system(size: 11))
-                    .foregroundStyle(pass.ink(selected ? s.labelSelected : s.label))
-            }
+            .modifier(Magnify(lens: lens, index: index, vertical: vertical, room: s.pt(vertical ? 12 : 6),
+                              pivot: s.pt(10) + s.labelGap))
             if vertical {
                 Spacer(minLength: 4)
             }
@@ -633,6 +588,10 @@ private struct CellHit: ViewModifier {
                     }
                 }
                 .onTapGesture { if model.visible { model.onSelect?(index) } }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(model.spoken(index))
+                .accessibilityAddTraits(index == model.highlighted ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction { if model.visible { model.onSelect?(index) } }
         } else {
             content
         }
@@ -648,7 +607,7 @@ private struct LaneSpark: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: style.labelGap) {
             Image(systemName: "sparkle")
-                .font(.system(size: 11, weight: .bold))
+                .font(.system(size: 11 * style.scale, weight: .bold))
                 .foregroundStyle(pass == .frame ? style.accent : .clear)
         }
         .fixedSize()
@@ -656,9 +615,60 @@ private struct LaneSpark: View {
     }
 }
 
-/// Clickable page indicator chevrons.
+/// The cat at the glass's bottom right corner, kept inside its outline: bathed in a whisper of the
+/// glass's current light (rim light) so it belongs to the same optical world as the panel.
+private struct CatCorner: View {
+    let model: PanelModel
+    let style: LumenStyle
+    let motion: FlowMotion
+    let animated: Bool
+
+    var body: some View {
+        let s = style
+        if model.cat == .always || (model.cat == .thinking && model.catRise > 0) {
+            Group {
+                if s.effect == .flow {
+                    TimelineView(.animation(minimumInterval: 1.0 / 15, paused: motion.paused)) { context in
+                        cat(rim: Spectrum.color(at: motion.time(context.date) / Spectrum.period, lightness: 0.80, chroma: 0.18), 0.55)
+                    }
+                } else {
+                    cat(rim: s.effect == .soft ? s.softTint : .white, s.effect == .soft ? 0.55 : 0.22)
+                }
+            }
+            .scaleEffect(s.scale, anchor: .bottomTrailing)
+            .frame(width: CatView.size.width * s.scale, height: CatView.size.height * s.scale, alignment: .bottomTrailing)
+            // While it thinks the cat stands right where the page arrows were.
+            .padding(.trailing, s.pt(model.cat == .thinking && !model.vertical ? 5.5 : 10))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .clipShape(RoundedRectangle(cornerRadius: s.radius, style: .continuous).inset(by: 0.75))
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func cat(rim: Color, _ strength: Double) -> some View {
+        CatView(look: look, face: face, thinking: model.thinking, rise: model.catRise,
+                moving: animated, accent: style.accent, rimColor: rim, rimStrength: strength)
+            .animation(animated ? .spring(response: 0.35, dampingFraction: 0.75) : nil, value: look)
+    }
+
+    /// The cat's view of the bar: where the chosen word is (-1 far to its left), and its face.
+    private var look: CGFloat {
+        let count = model.laneStart ?? model.candidates.count
+        guard count > 1 else { return -0.3 }
+        return -1 + 0.85 * CGFloat(min(model.highlighted, count - 1)) / CGFloat(count - 1)
+    }
+
+    private var face: CatFace {
+        model.candidates.indices.contains(model.highlighted) ? CatFace.of(model.candidates[model.highlighted].text) : .calm
+    }
+}
+
+/// Clickable page indicator chevrons. While AI assist thinks, what says so (the cat, or a spark)
+/// takes their place across the bar, so nothing beside them moves for it; down the card there's
+/// room for both.
 private struct PageMark: View {
     let model: PanelModel
+    let style: LumenStyle
     let pass: Pass
     var horizontal = false
 
@@ -666,25 +676,42 @@ private struct PageMark: View {
     @State private var hoverNext = false
 
     var body: some View {
-        if model.hasPrev || model.hasNext {
-            Group {
-                if horizontal {
-                    HStack(spacing: 6) {
-                        arrow("chevron.left", enabled: model.hasPrev, hovered: $hoverPrev, delta: -1)
-                        arrow("chevron.right", enabled: model.hasNext, hovered: $hoverNext, delta: 1)
-                    }
-                    .padding(.leading, 8)
-                } else {
-                    VStack(spacing: 1) {
-                        arrow("chevron.up", enabled: model.hasPrev, hovered: $hoverPrev, delta: -1)
-                        arrow("chevron.down", enabled: model.hasNext, hovered: $hoverNext, delta: 1)
-                    }
-                    .padding(.leading, 2)
-                    .padding(.trailing, 7)
+        let s = style
+        let pages = model.hasPrev || model.hasNext
+        if horizontal {
+            HStack(spacing: s.pt(6)) {
+                if pages {
+                    arrow("chevron.left", enabled: model.hasPrev, hovered: $hoverPrev, delta: -1)
+                    arrow("chevron.right", enabled: model.hasNext, hovered: $hoverNext, delta: 1)
                 }
+                if model.thinkingMark == .spark { spark }
             }
-            .font(.system(size: 7.5, weight: .bold))
+            .font(.system(size: 7.5 * s.scale, weight: .bold))
+            .padding(.leading, s.pt(8))
+        } else if pages || model.thinkingMark != .none {
+            VStack(spacing: s.pt(1)) {
+                arrow("chevron.up", enabled: model.hasPrev, hovered: $hoverPrev, delta: -1)
+                arrow("chevron.down", enabled: model.hasNext, hovered: $hoverNext, delta: 1)
+            }
+            .font(.system(size: 7.5 * s.scale, weight: .bold))
+            .opacity(arrowsShown)
+            .overlay { if model.thinkingMark == .spark { spark } }
+            .padding(.leading, s.pt(2))
+            .padding(.trailing, s.pt(7))
         }
+    }
+
+    /// The arrows make way as the cat comes up, and come back as it goes.
+    private var arrowsShown: Double {
+        if model.thinkingMark == .spark { return 0 }
+        return model.cat == .thinking ? 1 - min(1, Double(model.catRise) * 1.6) : 1
+    }
+
+    private var spark: some View {
+        Image(systemName: "sparkle")
+            .font(.system(size: 9 * style.scale, weight: .semibold))
+            .foregroundStyle(pass == .frame ? style.accent : .clear)
+            .symbolEffect(.pulse, options: .repeating, isActive: pass == .frame && model.live && !model.reduceMotion)
     }
 
     @ViewBuilder
@@ -694,7 +721,7 @@ private struct PageMark: View {
         // easier to hit and lays out (and looks) exactly as before.
         let icon = Image(systemName: systemName)
             .foregroundStyle(pass.ink(strength))
-            .padding(2)
+            .padding(style.pt(2))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .contentShape(Rectangle())
@@ -718,15 +745,12 @@ struct ToastView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.panelAccessibility) private var access
 
-    private static let segment = CGSize(width: 26, height: 22)
-    private static let inset: CGFloat = 3
-
     var body: some View {
-        let s = LumenStyle(dark: scheme == .dark, access: access, effect: model.glow)
+        let s = LumenStyle(dark: scheme == .dark, access: access, effect: model.glow, size: model.textSize, glass: model.glass)
         let motion = FlowMotion(style: s, reduceMotion: model.reduceMotion, shown: model.live)
         let glowLevel: Double = 1
         let outerGlowLevel = pow(Double(model.reveal), 3)
-        let segment = Self.segment, inset = Self.inset
+        let segment = Self.segment(s), inset = s.pt(3)
         let lensX = model.toastChinese ? 0 : segment.width
         glyphs(.frame, s)
             .background(alignment: .leading) {
@@ -746,18 +770,21 @@ struct ToastView: View {
                                 : L10n.t("toast.english", fallback: "英文"))
     }
 
+    private static func segment(_ s: LumenStyle) -> CGSize { CGSize(width: s.pt(26), height: s.pt(22)) }
+
     private func glyphs(_ pass: Pass, _ s: LumenStyle) -> some View {
         HStack(spacing: 0) {
-            glyph("中", font: .system(size: 12.5, weight: .medium), on: model.toastChinese, pass, s)
-            glyph("A", font: .system(size: 12, weight: .semibold, design: .rounded), on: !model.toastChinese, pass, s)
+            glyph("中", font: .system(size: 12.5 * s.scale, weight: .medium), on: model.toastChinese, pass, s)
+            glyph("A", font: .system(size: 12 * s.scale, weight: .semibold, design: .rounded), on: !model.toastChinese, pass, s)
         }
     }
 
     private func glyph(_ text: String, font: Font, on: Bool, _ pass: Pass, _ s: LumenStyle) -> some View {
-        Text(text)
+        let segment = Self.segment(s)
+        return Text(text)
             .font(font)
             .foregroundStyle(pass.ink(on ? 1 : s.label))
-            .frame(width: Self.segment.width, height: Self.segment.height)
+            .frame(width: segment.width, height: segment.height)
     }
 }
 
@@ -768,24 +795,24 @@ struct StatusToastView: View {
     @Environment(\.panelAccessibility) private var access
 
     var body: some View {
-        let s = LumenStyle(dark: scheme == .dark, access: access, effect: .off)
+        let s = LumenStyle(dark: scheme == .dark, access: access, effect: .off, size: model.textSize, glass: model.glass)
         let motion = FlowMotion(style: s, reduceMotion: model.reduceMotion, shown: model.live)
-        let inset = EdgeInsets(top: 6, leading: 11, bottom: 6, trailing: 12)
+        let inset = EdgeInsets(top: s.pt(6), leading: s.pt(11), bottom: s.pt(6), trailing: s.pt(12))
         label(.frame, s)
             .padding(inset)
-            .background { GlassPlate(style: s, radius: 13, motion: motion, shadowLevel: pow(Double(model.reveal), 2)) }
+            .background { GlassPlate(style: s, radius: s.pt(13), motion: motion, shadowLevel: pow(Double(model.reveal), 2)) }
             .overlay { Ink(style: s) { label($0, s).padding(inset) } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(model.statusText)
     }
 
     private func label(_ pass: Pass, _ s: LumenStyle) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: s.pt(6)) {
             Circle()
                 .fill(pass == .frame ? s.accent : .clear)
-                .frame(width: 5.5, height: 5.5)
+                .frame(width: s.pt(5.5), height: s.pt(5.5))
             Text(model.statusText)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(.system(size: 12.5 * s.scale, weight: .medium))
                 .foregroundStyle(pass.ink(0.9))
                 .lineLimit(1)
         }

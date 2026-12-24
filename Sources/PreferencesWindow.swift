@@ -10,11 +10,16 @@ import UniformTypeIdentifiers
 final class PreferencesStore {
     static let shared = PreferencesStore()
 
+    var style: LumaStyle = LumaSettings.style
+    var ink: LumaInk = LumaSettings.ink
+    var barApps: [String] = InlineApps.shared.barApps
+    var glass: LumaGlass = LumaSettings.glass
     var glow: LumaGlow = LumaSettings.glow
     var layout: LumaLayout = LumaSettings.layout
+    var textSize: LumaTextSize = LumaSettings.textSize
     var showPinyin: Bool = LumaSettings.showPinyin
     var landingLight: Bool = LumaSettings.landingLight
-    var companion: Bool = LumaSettings.companion
+    var cat: LumaCat = LumaSettings.cat
     var moments: Bool = LumaSettings.moments
 
     var grammarEnabled: Bool = LumaSettings.grammarModel
@@ -66,11 +71,16 @@ final class PreferencesStore {
 
     /// Re-reads persisted values and live counters whenever the Preferences window opens.
     func refresh() {
+        style = LumaSettings.style
+        ink = LumaSettings.ink
+        barApps = InlineApps.shared.barApps
+        glass = LumaSettings.glass
         glow = LumaSettings.glow
         layout = LumaSettings.layout
+        textSize = LumaSettings.textSize
         showPinyin = LumaSettings.showPinyin
         landingLight = LumaSettings.landingLight
-        companion = LumaSettings.companion
+        cat = LumaSettings.cat
         moments = LumaSettings.moments
         grammarEnabled = LumaSettings.grammarModel
         typoCorrection = LumaSettings.typoCorrection
@@ -94,6 +104,27 @@ final class PreferencesStore {
         isDeploying = Rime.shared.isDeploying
     }
 
+    func setStyle(_ value: LumaStyle) {
+        style = value
+        LumaSettings.style = value
+    }
+
+    func setInk(_ value: LumaInk) {
+        ink = value
+        LumaSettings.ink = value
+    }
+
+    /// Which way one app goes, whatever Luma has made of it.
+    func setInlineChoice(_ choice: InlineChoice, for app: String) {
+        InlineApps.shared.choose(choice, for: app)
+        barApps = InlineApps.shared.barApps
+    }
+
+    func setGlass(_ value: LumaGlass) {
+        glass = value
+        CandidatePanel.shared.setGlass(value)
+    }
+
     func setGlow(_ value: LumaGlow) {
         glow = value
         CandidatePanel.shared.setGlow(value)
@@ -102,6 +133,11 @@ final class PreferencesStore {
     func setLayout(_ value: LumaLayout) {
         layout = value
         CandidatePanel.shared.setLayout(value)
+    }
+
+    func setTextSize(_ value: LumaTextSize) {
+        textSize = value
+        CandidatePanel.shared.setTextSize(value)
     }
 
     func setShowPinyin(_ value: Bool) {
@@ -114,9 +150,9 @@ final class PreferencesStore {
         LumaSettings.landingLight = value
     }
 
-    func setCompanion(_ value: Bool) {
-        companion = value
-        CandidatePanel.shared.setCompanion(value)
+    func setCat(_ value: LumaCat) {
+        cat = value
+        CandidatePanel.shared.setCat(value)
     }
 
     func setMoments(_ value: Bool) {
@@ -273,7 +309,7 @@ final class PreferencesWindow {
         if window == nil {
             let w = EditingWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.contentViewController = NSHostingController(rootView: PreferencesView(store: .shared, router: router))
-            w.title = L10n.t("prefs.title", fallback: "Luma 偏好设置")
+            w.title = L10n.t("prefs.title", fallback: "Luma 设置")
             w.isReleasedWhenClosed = false
             w.level = .floating
             w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
@@ -334,7 +370,7 @@ private struct PreferencesView: View {
                 .tabItem { Label(L10n.t("prefs.tab.updates", fallback: "更新"), systemImage: "arrow.triangle.2.circlepath") }
                 .tag(PreferencesWindow.Tab.updates)
         }
-        .frame(width: 520, height: 500)
+        .frame(width: 520, height: 580)
     }
 }
 
@@ -345,47 +381,102 @@ private struct AppearanceTab: View {
 
     var body: some View {
         Form {
-            Section {
-                Picker(L10n.t("prefs.glow", fallback: "光效模式"), selection: Binding(get: { store.glow }, set: { store.setGlow($0) })) {
-                    ForEach(LumaGlow.allCases) { glow in
-                        Text(glow.title).tag(glow)
+            if PageLayers.works {
+                Section {
+                    if store.style == .inline {
+                        InlinePreview(ink: store.ink)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .listRowInsets(EdgeInsets())
+                    }
+                    Picker(selection: Binding(get: { store.style }, set: { store.setStyle($0) })) {
+                        ForEach(LumaStyle.allCases) { Text($0.title).tag($0) }
+                    } label: {
+                        Text(L10n.t("prefs.style", fallback: "样式"))
+                        Text(store.style == .inline
+                             ? L10n.t("prefs.style.inline.desc", fallback: "没有框。字先用朱墨写在这一行里，空格一按就变黑；停下来，别的读法才出现在旁边。")
+                             : L10n.t("prefs.style.bar.desc", fallback: "候选词排在光标下面的一条里。"))
+                    }
+                    .pickerStyle(.segmented)
+                    if store.style == .inline {
+                        Picker(L10n.t("prefs.ink", fallback: "墨色"), selection: Binding(get: { store.ink }, set: { store.setInk($0) })) {
+                            ForEach(LumaInk.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        AppListEditor(title: L10n.t("prefs.bar_apps", fallback: "这些应用里总是用候选栏"),
+                                      detail: L10n.t("prefs.bar_apps.desc", fallback: "每打一个词，Luma 都会先问输入框字在哪里；答不上来的，自动改用候选栏。只有描红看着不对的应用，才需要加到这里。"),
+                                      apps: store.barApps,
+                                      onAdd: { store.setInlineChoice(.bar, for: $0) }, onRemove: { store.setInlineChoice(.auto, for: $0) })
                     }
                 }
-                .pickerStyle(.segmented)
-                Text(L10n.t("prefs.glow.footer", fallback: "深色背景上柔光或流光自然亮起；浅色背景上自动隐退为素净玻璃。"))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } header: {
-                Text(L10n.t("prefs.section.glow", fallback: "光效"))
             }
 
-            Section(L10n.t("prefs.section.panel", fallback: "候选栏与微动效")) {
-                Picker(L10n.t("prefs.layout", fallback: "候选排布"),
+            Section {
+                PanelPreview(store: store)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .listRowInsets(EdgeInsets())
+            }
+
+            Section(L10n.t("prefs.section.panel", fallback: "候选栏")) {
+                Picker(L10n.t("prefs.layout", fallback: "排列"),
                        selection: Binding(get: { store.layout }, set: { store.setLayout($0) })) {
-                    ForEach(LumaLayout.allCases) { layout in
-                        Text(layout.title).tag(layout)
+                    ForEach(LumaLayout.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Picker(L10n.t("prefs.text_size", fallback: "字号"),
+                       selection: Binding(get: { store.textSize }, set: { store.setTextSize($0) })) {
+                    ForEach(LumaTextSize.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                if LumaGlass.liquidWorks {
+                    Picker(selection: Binding(get: { store.glass }, set: { store.setGlass($0) })) {
+                        ForEach(LumaGlass.allCases) { Text($0.title).tag($0) }
+                    } label: {
+                        Text(L10n.t("prefs.glass", fallback: "玻璃"))
+                        Text(store.glass == .liquid ? L10n.t("prefs.glass.liquid.desc", fallback: "通透，边缘会折射背后的画面。")
+                             : L10n.t("prefs.glass.frosted.desc", fallback: "把背后的内容完全揉匀，字最清楚。"))
                     }
+                    .pickerStyle(.segmented)
+                }
+                Picker(selection: Binding(get: { store.glow }, set: { store.setGlow($0) })) {
+                    ForEach(LumaGlow.allCases) { Text($0.title).tag($0) }
+                } label: {
+                    Text(L10n.t("prefs.glow", fallback: "光效"))
+                    Text(glowNote)
                 }
                 .pickerStyle(.segmented)
                 Toggle(isOn: Binding(get: { store.showPinyin }, set: { store.setShowPinyin($0) })) {
-                    Text(L10n.t("prefs.show_pinyin", fallback: "候选框显示拼音"))
-                    Text(L10n.t("prefs.show_pinyin.desc", fallback: "在候选词上方显示带声调的拼音（输入框内已有预编辑拼音）。"))
+                    Text(L10n.t("prefs.show_pinyin", fallback: "显示拼音"))
+                    Text(L10n.t("prefs.show_pinyin.desc", fallback: "在候选词上方显示带声调的拼音。"))
                 }
+            }
+
+            Section(L10n.t("prefs.section.motion", fallback: "点缀")) {
+                Picker(selection: Binding(get: { store.cat }, set: { store.setCat($0) })) {
+                    ForEach(LumaCat.allCases) { Text($0.title).tag($0) }
+                } label: {
+                    Text(L10n.t("prefs.cat", fallback: "小猫"))
+                    Text(L10n.t("prefs.cat.desc", fallback: "从候选栏右下角探头。"))
+                }
+                .pickerStyle(.segmented)
                 Toggle(isOn: Binding(get: { store.landingLight }, set: { store.setLandingLight($0) })) {
                     Text(L10n.t("prefs.landing_light", fallback: "上屏光点"))
-                    Text(L10n.t("prefs.landing_light.desc", fallback: "选词上屏时，光点从候选框飞入光标并轻扫刚输入的词。"))
-                }
-                Toggle(isOn: Binding(get: { store.companion }, set: { store.setCompanion($0) })) {
-                    Text(L10n.t("prefs.companion", fallback: "小猫"))
-                    Text(L10n.t("prefs.companion.desc", fallback: "停顿后从候选框右下角探出头，视线随选词移动。"))
+                    Text(L10n.t("prefs.landing_light.desc", fallback: "选好的词化作一点光，飞到光标处。"))
                 }
                 Toggle(isOn: Binding(get: { store.moments }, set: { store.setMoments($0) })) {
                     Text(L10n.t("prefs.moments", fallback: "彩蛋"))
-                    Text(L10n.t("prefs.moments.desc", fallback: "输入「生日快乐」「晚安」等词语时在光标旁轻放微动效，每种每天最多一次。"))
+                    Text(L10n.t("prefs.moments.desc", fallback: "写下「生日快乐」「晚安」时，光标旁会有一个小动画。每种每天最多一次。"))
                 }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var glowNote: String {
+        switch store.glow {
+        case .off: return L10n.t("prefs.glow.off.desc", fallback: "素净的玻璃。")
+        case .soft: return L10n.t("prefs.glow.soft.desc", fallback: "浅色页面上是日光，深色页面上是月光。")
+        case .flow: return L10n.t("prefs.glow.flow.desc", fallback: "极光在玻璃里慢慢流动，深色页面上更明显。")
+        }
     }
 }
 
@@ -394,18 +485,29 @@ private struct AppearanceTab: View {
 private struct InputTab: View {
     let store: PreferencesStore
     let grammar: GrammarModel
+    @State private var confirmsRemoval = false
+    @State private var confirmsClearing = false
 
     var body: some View {
         Form {
             Section(L10n.t("prefs.section.smart", fallback: "组句与纠错")) {
-                Toggle(isOn: Binding(get: { store.grammarEnabled }, set: { store.setGrammarEnabled($0) })) {
+                Toggle(isOn: Binding(get: { store.grammarEnabled }, set: { on in
+                    // Turning it off deletes the file, which takes a while to get back.
+                    if !on && grammar.state == .ready { confirmsRemoval = true } else { store.setGrammarEnabled(on) }
+                })) {
                     HStack(spacing: 8) {
-                        Text(L10n.t("prefs.grammar", fallback: "万象语法模型"))
+                        Text(L10n.t("prefs.grammar", fallback: "语法模型"))
                         Text(grammar.statusText)
                             .font(.caption)
                             .foregroundStyle(grammar.state == .failed ? .orange : .secondary)
                     }
-                    Text(L10n.t("prefs.grammar.desc", fallback: "约 390 MB，在非计费网络下后台下载并校验 SHA-256，显著提升长句与虚词准确度；关闭时自动删除。"))
+                    Text(L10n.t("prefs.grammar.desc", fallback: "让长句更准，「吧 / 把」「在 / 再」更少出错。约 390 MB，在不限流量的网络下后台下载；关闭时删除。"))
+                }
+                .confirmationDialog(L10n.t("confirm.grammar.title", fallback: "关闭并删除语法模型？"), isPresented: $confirmsRemoval) {
+                    Button(L10n.t("confirm.grammar.yes", fallback: "关闭并删除"), role: .destructive) { store.setGrammarEnabled(false) }
+                    Button(L10n.t("confirm.cancel", fallback: "取消"), role: .cancel) {}
+                } message: {
+                    Text(L10n.t("confirm.grammar.body", fallback: "会删掉约 390 MB 的文件，以后再打开需要重新下载。"))
                 }
                 if case .downloading(let progress) = grammar.state {
                     ProgressView(value: progress)
@@ -437,7 +539,7 @@ private struct InputTab: View {
                     ForEach(5...9, id: \.self) { Text("\($0)").tag($0) }
                 } label: {
                     Text(L10n.t("prefs.page_size", fallback: "每页候选数"))
-                    Text(L10n.t("prefs.page_size.desc", fallback: "AI 候选用剩下的数字键（每页 7 个时是 8、9、0）。修改后会自动重新部署。"))
+                    Text(L10n.t("prefs.page_size.desc", fallback: "AI 候选用剩下的数字键（每页 7 个时是 8、9、0）。修改后会重新载入词库。"))
                 }
                 .disabled(store.isDeploying)
                 Toggle(isOn: Binding(get: { store.chinesePunctuation }, set: { store.setChinesePunctuation($0) })) {
@@ -466,32 +568,37 @@ private struct InputTab: View {
                     HStack {
                         Text("\(store.habitsCount)")
                             .monospacedDigit()
-                        Button(L10n.t("prefs.clear", fallback: "清除")) {
-                            HabitMemory.shared.clear()
-                        }
-                        .disabled(store.habitsCount == 0)
+                        Button(L10n.t("prefs.clear", fallback: "清除…")) { confirmsClearing = true }
+                            .disabled(store.habitsCount == 0)
+                            .confirmationDialog(L10n.f("confirm.habits.title", fallback: "清除学到的 %d 个接字习惯？", store.habitsCount),
+                                                isPresented: $confirmsClearing) {
+                                Button(L10n.t("confirm.clear", fallback: "清除"), role: .destructive) { HabitMemory.shared.clear() }
+                                Button(L10n.t("confirm.cancel", fallback: "取消"), role: .cancel) {}
+                            } message: {
+                                Text(L10n.t("confirm.clear.body", fallback: "清除后不能恢复。"))
+                            }
                     }
                 }
             }
 
             Section(L10n.t("prefs.section.dict", fallback: "词库与配置")) {
                 HStack {
-                    Button(L10n.t("prefs.open_config", fallback: "打开配置目录")) {
+                    Button(L10n.t("prefs.open_config", fallback: "打开配置文件夹")) {
                         NSWorkspace.shared.open(URL(fileURLWithPath: LumaPaths.user))
                     }
                     Spacer()
                     if store.isDeploying {
                         ProgressView().controlSize(.small)
-                        Text(L10n.t("prefs.redeploy.running", fallback: "正在重新部署…"))
+                        Text(L10n.t("prefs.redeploy.running", fallback: "正在重新载入…"))
                             .foregroundStyle(.secondary)
                     } else {
                         if store.deployFailed {
-                            Label(L10n.t("prefs.redeploy.failed", fallback: "上次部署失败，请检查配置文件"),
+                            Label(L10n.t("prefs.redeploy.failed", fallback: "上次载入失败，请检查配置文件"),
                                   systemImage: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.orange)
                                 .font(.callout)
                         }
-                        Button(L10n.t("prefs.redeploy", fallback: "重新部署")) {
+                        Button(L10n.t("prefs.redeploy", fallback: "重新载入词库")) {
                             store.redeploy()
                         }
                     }
@@ -507,6 +614,7 @@ private struct InputTab: View {
 private struct AITab: View {
     let store: PreferencesStore
     @State private var test = TestState.idle
+    @State private var confirmsClearing = false
 
     private enum TestState: Equatable {
         case idle, running, passed(String), failed(String)
@@ -519,6 +627,14 @@ private struct AITab: View {
                     Text(L10n.t("prefs.ai.enable", fallback: "启用 AI 辅助"))
                     Text(L10n.t("prefs.ai.enable.desc", fallback: "打字停顿时按拼音推测流行语、人名和专业名词，固定排在候选栏右侧（8/9/0 或 Tab），不打乱已有候选。"))
                 }
+                // Next to the switch it's about, before anything is switched on.
+                Label {
+                    Text(L10n.t("prefs.ai.privacy_note", fallback: "开启后，正在输入的拼音、本地候选、你以前为它选过的词，以及光标前最多 40 个字，会发送给你选择的服务。光标前的字可以在下面关掉。"))
+                } icon: {
+                    Image(systemName: "hand.raised")
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
             }
 
             Section(L10n.t("prefs.ai.section.model", fallback: "模型")) {
@@ -536,8 +652,6 @@ private struct AITab: View {
                     TextField(L10n.t("prefs.ai.model", fallback: "模型名称"),
                               text: Binding(get: { store.aiModel }, set: { store.setAIModel($0); test = .idle }),
                               prompt: Text("model-name"))
-                } else {
-                    LabeledContent(L10n.t("prefs.ai.model_id", fallback: "模型 ID"), value: store.aiProvider.rawValue)
                 }
                 SecureField("API Key",
                             text: Binding(get: { store.aiKey }, set: { store.setAIKey($0); test = .idle }),
@@ -556,7 +670,7 @@ private struct AITab: View {
             Section(L10n.t("prefs.ai.section.context", fallback: "上文与隐私")) {
                 Toggle(isOn: Binding(get: { store.aiUseContext }, set: { store.setAIUseContext($0) })) {
                     Text(L10n.t("prefs.ai.use_context", fallback: "参考上文"))
-                    Text(L10n.t("prefs.ai.use_context.desc", fallback: "把光标前最多 40 个字发给模型以提高准确度。切换输入框、移动光标或停顿 3 分钟后清空。"))
+                    Text(L10n.t("prefs.ai.use_context.desc", fallback: "把光标前最多 40 个字也发给模型，猜得更准。切换输入框、移动光标或停顿 3 分钟后清空。"))
                 }
 
                 AppListEditor(title: L10n.t("prefs.ai.excluded", fallback: "在这些应用中禁用 AI 辅助"),
@@ -571,19 +685,18 @@ private struct AITab: View {
                     HStack {
                         Text("\(store.rememberedCount)")
                             .monospacedDigit()
-                        Button(L10n.t("prefs.clear", fallback: "清除")) {
-                            AIMemory.shared.clear()
-                        }
-                        .disabled(store.rememberedCount == 0)
+                        Button(L10n.t("prefs.clear", fallback: "清除…")) { confirmsClearing = true }
+                            .disabled(store.rememberedCount == 0)
+                            .confirmationDialog(L10n.f("confirm.ai_memory.title", fallback: "清除记住的 %d 个 AI 候选？", store.rememberedCount),
+                                                isPresented: $confirmsClearing) {
+                                Button(L10n.t("confirm.clear", fallback: "清除"), role: .destructive) { AIMemory.shared.clear() }
+                                Button(L10n.t("confirm.cancel", fallback: "取消"), role: .cancel) {}
+                            } message: {
+                                Text(L10n.t("confirm.clear.body", fallback: "清除后不能恢复。"))
+                            }
                     }
                 }
-                Text(L10n.t("prefs.ai.picks.desc", fallback: "选中过的 AI 候选会记在本机，无上文时直接置顶且不再联网。"))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
-                Text(L10n.t("prefs.ai.privacy_note", fallback: "开启 AI 辅助后，正在输入的拼音、本地候选及开启「参考上文」时光标前最多 40 字会发送至所选服务。API Key 与本地记忆均以仅本人可读权限（0600）保存在 ~/Library/Luma。"))
+                Text(L10n.t("prefs.ai.picks.desc", fallback: "选过的 AI 候选会记下来，前面没有文字时直接排第一，不再联网。它们和 API Key 都只存在这台 Mac 上，其他用户读不到。"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -706,7 +819,7 @@ private struct TipsTab: View {
             Tip(keys: [L10n.t("tips.key.space", fallback: "空格"), "1–9"], text: L10n.t("tips.commit", fallback: "上屏选中的候选 / 对应编号的候选")),
             Tip(keys: ["←", "→"], text: L10n.t("tips.move", fallback: "移动选中项（竖排时用 ↑ ↓）")),
             Tip(keys: ["-", "="], text: L10n.t("tips.page", fallback: "翻页，也可以用 Page Up / Page Down 或点翻页箭头")),
-            Tip(keys: ["⇥", "8 9 0"], text: L10n.t("tips.ai", fallback: "选 AI 候选：候选条最右端、竖线后面的那几个")),
+            Tip(keys: ["⇥", "8 9 0"], text: L10n.t("tips.ai", fallback: "选 AI 候选：候选栏最右端、竖线后面的那几个")),
             Tip(keys: ["↩"], text: L10n.t("tips.return", fallback: "把打出的字母原样上屏")),
             Tip(keys: ["esc"], text: L10n.t("tips.escape", fallback: "取消输入")),
             Tip(keys: ["⌥", "…"], text: L10n.t("tips.option", fallback: "输入键盘布局里的符号，比如 ⌥[ 是 “")),
@@ -730,10 +843,10 @@ private struct TipsTab: View {
             Section(L10n.t("tips.section.marks", fallback: "候选上的标记")) {
                 mark(Text("词").font(.system(size: 16.5)),
                      L10n.t("tips.mark.lead", fallback: "透镜下的词会放大一点：按空格上屏的就是它"))
-                mark(Image(systemName: "sparkle").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.accentColor),
+                mark(Image(systemName: "sparkle").font(.system(size: 9, weight: .bold)).foregroundStyle(LumenStyle.accent),
                      L10n.t("tips.mark.ai", fallback: "AI 推测的读法"))
-                mark(Circle().fill(Color.accentColor).frame(width: 5, height: 5),
-                     L10n.t("tips.mark.typo", fallback: "纠正了手误的候选；开着拼音行时，改过的音节显示为强调色"))
+                mark(Circle().fill(LumenStyle.accent).frame(width: 5, height: 5),
+                     L10n.t("tips.mark.typo", fallback: "纠正了手误的候选；显示拼音时，改过的音节也是这个颜色"))
             }
             Section(L10n.t("tips.section.learning", fallback: "它会记住")) {
                 Text(L10n.t("tips.learning", fallback: "同一个读音你常选哪个词、某个词后面常接哪个词、选过的 AI 候选，都记在本机，下次直接排在前面。可以在「输入」和「AI 辅助」里清除。"))

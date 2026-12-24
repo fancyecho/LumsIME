@@ -15,6 +15,55 @@ enum LumaLayout: String, CaseIterable, Identifiable {
     }
 }
 
+/// What the panel is made of.
+enum LumaGlass: String, CaseIterable, Identifiable {
+    case liquid, frosted
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .liquid: return L10n.t("glass.liquid", fallback: "液态")
+        case .frosted: return L10n.t("glass.frosted", fallback: "磨砂")
+        }
+    }
+
+    /// Whether this system has the glass that liquid needs (see SystemGlass).
+    static let liquidWorks: Bool = {
+        if #available(macOS 26.0, *) { return SystemGlass.works }
+        return false
+    }()
+}
+
+/// 候选字号: the size of the candidates, which the whole panel grows and shrinks with.
+enum LumaTextSize: String, CaseIterable, Identifiable {
+    case small, regular, large, huge
+
+    var id: String { rawValue }
+
+    /// The words' size, in points.
+    var points: CGFloat {
+        switch self {
+        case .small: return 13
+        case .regular: return 15
+        case .large: return 18
+        case .huge: return 22
+        }
+    }
+
+    /// Against the standard size, which every measure in LumenStyle is given for.
+    var scale: CGFloat { points / LumaTextSize.regular.points }
+
+    var title: String {
+        switch self {
+        case .small: return L10n.t("size.small", fallback: "小")
+        case .regular: return L10n.t("size.regular", fallback: "标准")
+        case .large: return L10n.t("size.large", fallback: "大")
+        case .huge: return L10n.t("size.huge", fallback: "特大")
+        }
+    }
+}
+
 /// The system accessibility settings the panel answers to.
 struct PanelAccessibility {
     var increaseContrast = false
@@ -131,17 +180,30 @@ struct LumenStyle {
     /// only decides the plain plate used when transparency is off.
     let dark: Bool
 
-    let radius: CGFloat = 15
-    let outerPadding = EdgeInsets(top: 10, leading: 6, bottom: 6, trailing: 6)
-    let headerInset: CGFloat = 9
-    let headerSpacing: CGFloat = 3
-    let cellPadding = EdgeInsets(top: 5, leading: 9, bottom: 6, trailing: 9)
-    let verticalCellPadding = EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 14)
-    let labelGap: CGFloat = 5
+    /// How large the panel is drawn, 1 at the standard size (see LumaTextSize).
+    let scale: CGFloat
+
+    /// A measure given for the standard size, at this one, on the half point.
+    func pt(_ value: CGFloat) -> CGFloat { (value * scale * 2).rounded() / 2 }
+
+    private func insets(_ top: CGFloat, _ leading: CGFloat, _ bottom: CGFloat, _ trailing: CGFloat) -> EdgeInsets {
+        EdgeInsets(top: pt(top), leading: pt(leading), bottom: pt(bottom), trailing: pt(trailing))
+    }
+
+    var radius: CGFloat { pt(15) }
+    var outerPadding: EdgeInsets { insets(10, 6, 6, 6) }
+    /// Without the pinyin line the candidates sit evenly in the glass.
+    var barePadding: EdgeInsets { insets(6, 6, 6, 6) }
+    var headerInset: CGFloat { pt(9) }
+    var headerSpacing: CGFloat { pt(3) }
+    var cellPadding: EdgeInsets { insets(5, 9, 6, 9) }
+    var verticalCellPadding: EdgeInsets { insets(5, 10, 5, 14) }
+    var labelGap: CGFloat { pt(5) }
     /// Every word's size: the one under the lens, the one Space takes, is magnified (see Magnify).
-    let wordFont: Font = .system(size: 15)
-    let labelFont: Font = .system(size: 9, weight: .medium)
-    let headerFont: Font = .system(size: 10, weight: .medium)
+    var wordFont: Font { .system(size: 15 * scale, weight: liquid ? .medium : .regular) }
+    var labelFont: Font { .system(size: 9 * scale, weight: .medium) }
+    var commentFont: Font { .system(size: 11 * scale) }
+    var headerFont: Font { .system(size: 10 * scale, weight: .medium) }
     let headerTracking: CGFloat = 0.8
 
     /// How strongly each kind of text takes the ink, 0 to 1 (the chosen word takes it in full).
@@ -150,24 +212,48 @@ struct LumenStyle {
     let labelSelected: Double
     let headerLead: Double
     let headerRest: Double
-    /// Marks that keep their own colour (AI, corrections): one that holds on light and dark alike.
-    let accent = Color(hex: 0x5B7BFF)
+    /// Marks that keep their own colour (AI, corrections, the light a word lands with): one that
+    /// holds on light and dark alike, wherever Luma draws them.
+    static let accent = Color(hex: 0x5B7BFF)
+    var accent: Color { Self.accent }
 
     /// The brightness of the glass at which the ink turns from white to black, and how sharply.
-    let inkPivot: Double = 0.58
-    let inkGain: Double = 12
+    /// (Liquid glass's ink reads a light meter instead of the glass, on a scale of its own: a dark page
+    /// full of text comes to 0.31 on it and a white one to 0.51. See Ink.)
+    var inkPivot: Double { liquid ? 0.42 : 0.58 }
+    var inkGain: Double { liquid ? 40 : 12 }
     /// How strongly the shadow under the ink burns (lower burns more).
-    let inkShadow: Double = 0.8
+    var inkShadow: Double { liquid ? 0.72 : 0.8 }
+    /// How far it spreads: wider on liquid glass, whose colours come closer to the ink's.
+    var inkShadowBlur: CGFloat { liquid ? 1.8 : 0.7 }
     /// How bright the highlights on the glass are: a hint, not a gleam.
     let shine: Double = 0.28
     /// How much of the 光效's light shows, 1 in full.
     let glowAmount: Double = 0.5
-    /// The blends that shape the glass's tone, in order: frosted glass in the manner of a system
-    /// material, taking its tone from the page but held back at both ends. A white page comes
-    /// through as a soft off-white rather than full white, a dark one as a quiet deep grey, and its
-    /// brightness is capped, so over a page that is part white and part grey the plate is one even tone.
-    let tone: [(mode: BlendMode, level: Double)] = [(.softLight, 0.2), (.colorDodge, 0.375), (.multiply, 0.93),
-                                                    (.plusLighter, 0.045), (.darken, 0.855)]
+    /// The blends that shape the glass's tone, in order, each with how much of it is applied. They
+    /// bend the page's brightness into an S: a dark page, even one full of bright text, settles into a
+    /// quiet deep grey, and a light one, even full of black text, comes up to one clear off-white, just
+    /// far enough from full white for the lens to shine on it. The steep part lies between the two,
+    /// where few pages are, so the ink (which turns at `inkPivot`) has a plate that's plainly one or
+    /// the other behind it. First most of the colour goes: stretched this far, a trace of it would
+    /// come up as stains.
+    let tone: [(mode: BlendMode, level: Double, share: Double)] = [
+        (.saturation, 0.5, 0.75), (.colorBurn, 0.68, 0.85), (.colorDodge, 0.62, 1), (.plusLighter, 0.185, 1), (.darken, 0.92, 1),
+    ]
+    /// The same for liquid glass (see LiquidGlass), under the words only: it deepens the middle, where
+    /// blue skies and red rocks are, enough for white ink, and leaves white paper white.
+    let liquidTone: [(mode: BlendMode, level: Double, share: Double)] = [
+        (.colorBurn, 0.55, 0.87), (.colorDodge, 0.22, 1), (.plusLighter, 0.04, 1),
+    ]
+    /// How much of the colour that deepening adds is taken out again, so the sea seen through the
+    /// glass is the sea's own blue and not a neon one.
+    let liquidCalm: Double = 0.55
+    /// How much of the page's own light is given back to colours that deepening took too far down.
+    let liquidGlow: Double = 0.7
+    /// The darkest liquid glass gets: on a dark page, still glass and not a hole in it.
+    let liquidFloor: Double = 0.17
+    /// Liquid glass, not frosted: chosen, and there to be had.
+    let liquid: Bool
     /// A plain opaque plate instead of glass (Reduce Transparency, Increase Contrast).
     let solid: Bool
     /// A clearly visible edge on the panel and the selection (Increase Contrast, Show Borders).
@@ -178,38 +264,42 @@ struct LumenStyle {
     /// light surfaces via RGB-encoded `.colorDodge` + `.multiply`, silvery-blue moonlight on dark
     /// surfaces via `.lighten` + outer `.plusLighter`), independent of the Mac's system appearance.
     let effect: LumaGlow
-    let sunTint = Color(hex: 0xFFF099)
-    /// Low-RGB `.colorDodge` lift: pushes bright frosted glass (`0.855`) straight to luminous
-    /// goose-yellow (`1.0, 0.99, 0.89`) while barely moving dark glass (`0.18 → 0.25`).
-    let sunLensDodge = Color(.sRGB, red: 0.28, green: 0.15, blue: 0.04)
-    let sunPoolDodge = Color(.sRGB, red: 0.22, green: 0.14, blue: 0.02)
-    let sunRimDodge = Color(.sRGB, red: 0.26, green: 0.16, blue: 0.00)
-    let sunRim = Color(hex: 0xF7E37A)
-    let sunAura = Color(hex: 0xFFF2A6)
+    let sunTint = Color(hex: 0xFFE590)
+    /// Low-RGB `.colorDodge` lift: pushes bright frosted glass (`0.92`) straight to luminous
+    /// cream while leaving dark glass as good as it was (`0.30 → 0.34`: any more, and it glowed
+    /// orange there over text); `sunTint` then warms it. (The tint leans to gold: a lemon one turned
+    /// greenish on the glass.)
+    let sunLensDodge = Color(.sRGB, red: 0.12, green: 0.09, blue: 0.02)
+    let sunPoolDodge = Color(.sRGB, red: 0.10, green: 0.07, blue: 0.01)
+    let sunRimDodge = Color(.sRGB, red: 0.14, green: 0.10, blue: 0.00)
+    let sunRim = Color(hex: 0xF5D67A)
+    let sunAura = Color(hex: 0xFFE5A3)
     /// Silvery-blue moonlight targets for `.lighten`: cleanly lights dark glass while leaving
-    /// sunlit glass (`> 0.85`) completely untouched, and stays safely below `inkPivot` (`0.58`).
+    /// sunlit glass (`> 0.9`) completely untouched, and stays safely below `inkPivot` (`0.58`).
     let moonLens = Color(.sRGB, red: 0.36, green: 0.40, blue: 0.47)
     let moonPool = Color(.sRGB, red: 0.32, green: 0.38, blue: 0.48)
     let moonBevel = Color(.sRGB, red: 0.46, green: 0.56, blue: 0.70)
     let moonRim = Color(.sRGB, red: 0.62, green: 0.72, blue: 0.84)
     let moonTint = Color(hex: 0x9EC2FA)
     let moonAura = Color(.sRGB, red: 0.36, green: 0.50, blue: 0.72)
-    let tint = Color(nsColor: .controlAccentColor)
     /// For correction light / cat rim light.
     var softTint: Color { dark ? moonTint : sunTint }
     var lensTint: Color { dark ? Color(hex: 0xC4DCFF) : Color(hex: 0xF5BE38) }
 
-    init(dark: Bool, access: PanelAccessibility = .init(), effect: LumaGlow = .off) {
+    init(dark: Bool, access: PanelAccessibility = .init(), effect: LumaGlow = .off, size: LumaTextSize = .regular, glass: LumaGlass = .liquid) {
         self.dark = dark
+        scale = size.scale
         self.effect = effect
         border = access.increaseContrast || access.showBorders
         bloom = !access.reduceBrightEffects
         solid = access.increaseContrast || access.reduceTransparency
+        liquid = glass == .liquid && LumaGlass.liquidWorks && !solid
         // Only a soft light marks the chosen word, so the others step back a little to let it lead.
         let firm = access.increaseContrast
-        word = firm ? 0.95 : 0.74
-        label = firm ? 0.8 : 0.55
-        labelSelected = firm ? 0.9 : 0.72
+        // On liquid glass faint ink is lost in what comes through; there size and weight tell them apart.
+        word = firm ? 0.95 : liquid ? 0.94 : 0.74
+        label = firm ? 0.8 : liquid ? 0.78 : 0.55
+        labelSelected = firm ? 0.9 : liquid ? 0.9 : 0.72
         headerLead = firm ? 1 : 0.9
         headerRest = firm ? 0.8 : 0.5
     }

@@ -15,6 +15,36 @@ enum LumaGlow: String, CaseIterable, Identifiable {
     }
 }
 
+/// How the word being typed is shown: in the candidate bar, or in the page's own line.
+enum LumaStyle: String, CaseIterable, Identifiable {
+    case bar, inline
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .bar: return L10n.t("style.bar", fallback: "候选栏")
+        case .inline: return L10n.t("style.inline", fallback: "描红")
+        }
+    }
+}
+
+/// 描红's ink before the word is written.
+enum LumaInk: String, CaseIterable, Identifiable {
+    case red, blue
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .red: return L10n.t("ink.red", fallback: "朱")
+        case .blue: return L10n.t("ink.blue", fallback: "蓝")
+        }
+    }
+
+    @MainActor var hue: PageLayers.Hue { self == .red ? .red : .blue }
+}
+
 enum LumaSettings {
     /// Posted when a setting that Rime sessions carry changes (typo correction, emoji, layout,
     /// punctuation), so each engine applies it before its next key instead of checking
@@ -45,6 +75,44 @@ enum LumaSettings {
             UserDefaults.standard.set(newValue.rawValue, forKey: "layout")
             sessionsNeedUpdate()
         }
+    }
+
+    /// The candidate bar, unless the user has asked for 描红. `--style bar|inline` overrides it (for tests).
+    static var style: LumaStyle {
+        get {
+            if let arg = argument("--style"), let style = LumaStyle(rawValue: arg) { return style }
+            return UserDefaults.standard.string(forKey: "style").flatMap(LumaStyle.init) ?? .bar
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: "style")
+            sessionsNeedUpdate()
+        }
+    }
+
+    static var ink: LumaInk {
+        get {
+            if let arg = argument("--ink"), let ink = LumaInk(rawValue: arg) { return ink }
+            return UserDefaults.standard.string(forKey: "ink").flatMap(LumaInk.init) ?? .red
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "ink") }
+    }
+
+    /// The panel's glass. `--glass liquid|frosted` overrides it (for screenshots).
+    static var glass: LumaGlass {
+        get {
+            if let arg = argument("--glass"), let glass = LumaGlass(rawValue: arg) { return glass }
+            return UserDefaults.standard.string(forKey: "glass").flatMap(LumaGlass.init) ?? .liquid
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "glass") }
+    }
+
+    /// 候选字号. `--size small|regular|large|huge` overrides it (for screenshots).
+    static var textSize: LumaTextSize {
+        get {
+            if let arg = argument("--size"), let size = LumaTextSize(rawValue: arg) { return size }
+            return UserDefaults.standard.string(forKey: "textSize").flatMap(LumaTextSize.init) ?? .regular
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "textSize") }
     }
 
     /// The pinyin line above the candidates. Off by default: the text field already shows it.
@@ -100,11 +168,17 @@ enum LumaSettings {
         set { UserDefaults.standard.set(newValue, forKey: "showModeOnFocus") }
     }
 
-    /// The grammar model (see GrammarModel): downloaded when on, removed when switched off.
+    /// The grammar model (see GrammarModel): downloaded when on, removed when switched off. Until
+    /// the user has chosen (see GrammarOffer), it's on only where it's already there or on its way.
     static var grammarModel: Bool {
-        get { UserDefaults.standard.object(forKey: "grammarModel") as? Bool ?? true }
+        get {
+            if CommandLine.arguments.contains("--fetch-model") { return true }
+            return UserDefaults.standard.object(forKey: "grammarModel") as? Bool ?? GrammarModel.underWay
+        }
         set { UserDefaults.standard.set(newValue, forKey: "grammarModel") }
     }
+
+    static var grammarModelChosen: Bool { UserDefaults.standard.object(forKey: "grammarModel") != nil }
 
     /// Learn which word usually follows which (see HabitMemory).
     static var learnHabits: Bool {
@@ -136,6 +210,21 @@ enum LumaSettings {
         guard debugging else { return }
         let url = URL(fileURLWithPath: LumaPaths.user + "/keys.log")
         let entry = Data((ISO8601DateFormatter().string(from: Date()) + " " + line() + "\n").utf8)
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile(); h.write(entry); try? h.close()
+        } else {
+            FileManager.default.createFile(atPath: url.path, contents: entry, attributes: [.posixPermissions: 0o600])
+        }
+    }
+
+    /// Opt-in log of what fields answer when asked where the composed text is (`defaults write
+    /// io.github.fancyecho.inputmethod.Luma debugInline -bool true`): numbers only, never any text.
+    static var tracing: Bool { UserDefaults.standard.bool(forKey: "debugInline") }
+
+    static func trace(_ line: @autoclosure () -> String) {
+        guard tracing else { return }
+        let url = URL(fileURLWithPath: LumaPaths.user + "/inline.log")
+        let entry = Data(String(format: "%.4f %@\n", ProcessInfo.processInfo.systemUptime, line()).utf8)
         if let h = try? FileHandle(forWritingTo: url) {
             h.seekToEndOfFile(); h.write(entry); try? h.close()
         } else {
@@ -234,14 +323,15 @@ struct PinyinHeader: Equatable {
 /// Pinyin syllables, pre-extracted at build time into `syllables.txt` (~410 entries, ~2 KB)
 /// with fallback to `cn_dicts/8105.dict.yaml`, and warmed up off the main thread at launch.
 enum Syllables {
-    private static let table: (all: Set<String>, prefixes: Set<String>) = {
+    private static let table: (all: Set<String>, prefixes: Set<String>, open: Set<String>) = {
         let all = loadAll()
-        var prefixes = Set<String>()
+        var prefixes = Set<String>(), open = Set<String>()
         prefixes.reserveCapacity(all.count * 4)
         for syllable in all {
             for n in 1...syllable.count { prefixes.insert(String(syllable.prefix(n))) }
+            for n in 1..<max(syllable.count, 1) { open.insert(String(syllable.prefix(n))) }
         }
-        return (all, prefixes)
+        return (all, prefixes, open)
     }()
 
     private static func loadAll() -> Set<String> {
@@ -264,6 +354,9 @@ enum Syllables {
     static func warmUp() {
         DispatchQueue.global(qos: .userInitiated).async { _ = table.all.count }
     }
+
+    /// Whether a longer syllable begins with this one ("gu": gua, guang).
+    static func canGrow(_ syllable: String) -> Bool { table.open.contains(syllable) }
 
     /// Re-spaces collapsed chunks in a preedit ("jin tian qizhenhao" → "jin tian qi zhen hao"),
     /// moving a UTF-16 caret along with the inserted spaces.

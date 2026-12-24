@@ -47,12 +47,14 @@ func catHead(_ c: CGPoint, _ s: CGFloat, earGrow: CGFloat, earBase: CGPoint = CG
 func drawAppIcon(_ ctx: CGContext, size: CGFloat) {
     let k = size / 1024
     ctx.scaleBy(x: k, y: k)
+    // (A shadow is measured in pixels whatever the context's scale, so each is scaled by hand: left at
+    // full size, it spread to the edges of the small icons and was cut off square.)
 
     // macOS icon grid: an 824pt rounded square centred on the canvas, with a soft drop shadow.
     let body = CGRect(x: 100, y: 100, width: 824, height: 824)
     let shape = CGPath(roundedRect: body, cornerWidth: 185, cornerHeight: 185, transform: nil)
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 24, color: rgb(0x000000, 0.28))
+    ctx.setShadow(offset: CGSize(width: 0, height: -10 * k), blur: 24 * k, color: rgb(0x000000, 0.28))
     ctx.addPath(shape)
     ctx.setFillColor(rgb(0xF4F1EC))
     ctx.fillPath()
@@ -83,7 +85,7 @@ func drawAppIcon(_ ctx: CGContext, size: CGFloat) {
     let trayRect = CGRect(x: 184, y: 184, width: 656, height: 330)
     let tray = CGPath(roundedRect: trayRect, cornerWidth: 96, cornerHeight: 96, transform: nil)
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: 10), blur: 30, color: rgb(0x5A3A2A, 0.18))
+    ctx.setShadow(offset: CGSize(width: 0, height: 10 * k), blur: 30 * k, color: rgb(0x5A3A2A, 0.18))
     ctx.addPath(tray)
     ctx.setFillColor(rgb(0xDDD8D0))
     ctx.fillPath()

@@ -12,6 +12,8 @@ final class PanelModel {
     var glow = LumaSettings.glow
     var vertical = LumaSettings.layout == .vertical
     var showPinyin = LumaSettings.showPinyin
+    var textSize = LumaSettings.textSize
+    var glass = LumaSettings.glass
     var candidates: [RimeCandidateItem] = []
     var highlighted = 0
     var hovered: Int? = nil
@@ -33,6 +35,25 @@ final class PanelModel {
     /// The lane didn't fit before the screen's edge: just its spark shows, Tab still takes it.
     var laneCompact = false
     var laneWidth: CGFloat = 0
+    /// AI assist is thinking, with nothing from it on the bar yet.
+    var thinking: Bool { aiPending && laneStart == nil }
+    /// What says so among the page arrows. (A cat that's always there says it where it is, and
+    /// the pinyin line has a spark of its own.)
+    enum ThinkingMark { case none, cat, spark }
+    var thinkingMark: ThinkingMark {
+        guard thinking else { return .none }
+        switch cat {
+        case .always: return .none
+        case .thinking: return .cat
+        case .off: return showPinyin ? .none : .spark
+        }
+    }
+    /// What VoiceOver says for entry `index`: its number and word.
+    func spoken(_ index: Int) -> String {
+        guard candidates.indices.contains(index) else { return "" }
+        let item = candidates[index]
+        return [item.label, item.text, item.ai ? "AI" : ""].filter { !$0.isEmpty }.joined(separator: " ")
+    }
     var toastChinese = true
     var visible = false
     /// The window has settled on screen, so the content may animate. Until then every change lands
@@ -62,9 +83,9 @@ final class PanelModel {
     /// change has come, 0 to 1.
     var revised: [Int: Character] = [:]
     var reviseProgress: CGFloat = 1
-    /// The cat at the end of the bar, and how far it has peeked up, 0 to 1.
-    var companion = LumaSettings.companion
-    var catRise: CGFloat = 1
+    /// When the cat shows, and how far it has peeked up, 0 to 1.
+    var cat = LumaSettings.cat
+    var catRise: CGFloat = 0
     /// Where each cell is on the window's canvas (top left at zero), for a landing to start from.
     /// Not observed: it is read only when a word is committed.
     @ObservationIgnored var cellFrames: [Int: CGRect] = [:]
@@ -84,6 +105,8 @@ final class PanelModel {
 final class CandidatePanel {
     static let shared = CandidatePanel()
     static let margin: CGFloat = 44
+    /// Keeps the panel off the screen while tests type (see InlineCheck).
+    static var silent = false
 
     let model = PanelModel()
     private let window: NSPanel
@@ -126,12 +149,13 @@ final class CandidatePanel {
     /// The window's content view, for FrameProbe's layer check.
     var contentView: NSView? { window.contentView }
 
-    private static func canvasSize(vertical: Bool) -> NSSize {
-        vertical ? NSSize(width: 520, height: 480) : NSSize(width: 1280, height: 196)
+    private static func canvasSize(vertical: Bool, textSize: LumaTextSize) -> NSSize {
+        let base = vertical ? NSSize(width: 520, height: 480) : NSSize(width: 1280, height: 196)
+        return NSSize(width: ceil(base.width * textSize.scale), height: ceil(base.height * textSize.scale))
     }
 
     private init() {
-        canvas = Self.canvasSize(vertical: model.vertical)
+        canvas = Self.canvasSize(vertical: model.vertical, textSize: model.textSize)
         window = NSPanel(contentRect: NSRect(origin: .zero, size: canvas),
                          styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false)
@@ -193,7 +217,7 @@ final class CandidatePanel {
     }
 
     private func updateCanvasSize() {
-        let next = Self.canvasSize(vertical: model.vertical)
+        let next = Self.canvasSize(vertical: model.vertical, textSize: model.textSize)
         guard canvas != next else { return }
         canvas = next
         var frame = window.frame
@@ -220,6 +244,7 @@ final class CandidatePanel {
         window.orderOut(nil)
         window.alphaValue = 0
         setReveal(0)
+        restCat()
     }
 
     /// A desktop switch (or a full-screen app coming or going) mid-word used to leave the panel down
@@ -256,9 +281,25 @@ final class CandidatePanel {
         model.showPinyin = show
     }
 
-    func setCompanion(_ on: Bool) {
-        LumaSettings.companion = on
-        model.companion = on
+    func setGlass(_ glass: LumaGlass) {
+        LumaSettings.glass = glass
+        model.glass = glass
+    }
+
+    func setTextSize(_ size: LumaTextSize) {
+        LumaSettings.textSize = size
+        model.textSize = size
+        anchor = nil
+        updateCanvasSize()
+        if wanted && model.visible { place(near: lastCaret) }
+    }
+
+    func setCat(_ cat: LumaCat) {
+        LumaSettings.cat = cat
+        model.cat = cat
+        endTrack("cat")
+        model.catRise = cat == .always ? 1 : 0
+        catUp = false
     }
 
     /// A word went into the text: the light under it flies from the bar to where the text landed,
@@ -297,7 +338,7 @@ final class CandidatePanel {
             case .soft:
                 return isDark ? Color(hex: 0x9BC4FF) : Color(hex: 0xF5B82E)
             case .off:
-                return Color(nsColor: .controlAccentColor)
+                return LumenStyle.accent
             }
         }()
         let id = lander.fly(from: from, to: CGPoint(x: target.minX, y: target.midY), caretHeight: min(max(target.height, 14), 40),
@@ -362,10 +403,40 @@ final class CandidatePanel {
             if lane == nil { model.laneWidth = 0 }
         }
         model.laneStart = lane
+        followThinking()
         let selected = st.candidates.indices.contains(st.highlighted) ? st.candidates[st.highlighted] : nil
         model.header = PinyinHeader.make(preedit: st.preedit, candidate: selected?.text ?? "",
                                          corrected: selected?.corrected)
         present(near: caret)
+        narrate()
+    }
+
+    private var narrateWork: DispatchWorkItem?
+    private var narrated = ""
+
+    /// Tells VoiceOver which word Space would take: at once as the selection moves, and after a
+    /// breath while typing, so each key doesn't cut the last word short.
+    private func narrate() {
+        narrateWork?.cancel()
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        let words = model.spoken(model.highlighted)
+        guard words != narrated, !words.isEmpty else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.narrated = words
+            self?.say(words)
+        }
+        narrateWork = work
+        let moved = model.moveToken != narratedMove
+        narratedMove = model.moveToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + (moved ? 0 : 0.35), execute: work)
+    }
+
+    private var narratedMove = 0
+
+    private func say(_ words: String) {
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        NSAccessibility.post(element: window, notification: .announcementRequested,
+                             userInfo: [.announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     /// Takes the candidates down, if `owner` is the engine that put them up.
@@ -378,6 +449,8 @@ final class CandidatePanel {
         wanted = false
         anchor = nil
         returnWork?.cancel()
+        narrateWork?.cancel()
+        narrated = ""
         dismiss()
     }
 
@@ -413,6 +486,7 @@ final class CandidatePanel {
         model.toastChinese = model.reduceMotion ? chinese : !chinese
         model.visible = false
         present(near: caret)
+        say(chinese ? L10n.t("toast.chinese", fallback: "中文") : L10n.t("toast.english", fallback: "英文"))
         if !model.reduceMotion {
             let glide = DispatchWorkItem { [weak self] in
                 withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { self?.model.toastChinese = chinese }
@@ -435,12 +509,14 @@ final class CandidatePanel {
         model.statusText = text
         model.visible = false
         present(near: caret)
+        say(text)
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         toastWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
     }
 
     private func present(near caret: NSRect) {
+        guard !Self.silent else { return }
         model.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let target = screen(for: caret)
         if window.isVisible {
@@ -539,6 +615,7 @@ final class CandidatePanel {
             window.alphaValue = 0
             window.orderOut(nil)
             model.live = false
+            restCat()
         }
     }
 
@@ -600,23 +677,70 @@ final class CandidatePanel {
         model.reviseProgress = 1
     }
 
+    /// The panel has just come up: a cat that's always there peeks up a moment after it, unless it
+    /// was there a moment ago; one that only thinks starts out of sight.
     private func peekCat() {
+        guard model.cat == .always else {
+            if !catUp {
+                endTrack("cat")
+                model.catRise = 0
+            }
+            return
+        }
         endTrack("cat")
-        guard model.companion, !model.reduceMotion, Date().timeIntervalSince(lastDismissed) > 6 else {
+        guard !model.reduceMotion, Date().timeIntervalSince(lastDismissed) > 6 else {
             model.catRise = 1
             return
         }
         model.catRise = 0
-        track("cat", lasting: 0.7, finish: { [weak self] in self?.model.catRise = 1 }) { [weak self] elapsed in
+        raiseCat(after: 0.28)
+    }
+
+    /// The cat that comes up to think is up, or on its way.
+    private var catUp = false
+
+    /// Brings it up when AI assist starts thinking, and down again when it's done.
+    private func followThinking() {
+        guard model.cat == .thinking, model.thinking != catUp else { return }
+        catUp = model.thinking
+        endTrack("cat")
+        if model.reduceMotion {
+            model.catRise = catUp ? 1 : 0
+        } else if catUp {
+            raiseCat()
+        } else {
+            let from = model.catRise
+            track("cat", lasting: 0.16, finish: { [weak self] in self?.model.catRise = 0 }) { [weak self] elapsed in
+                guard let self else { return false }
+                let t = min(1, elapsed / 0.16)
+                self.model.catRise = from * (1 - t * t)
+                return t < 1
+            }
+        }
+    }
+
+    /// The panel is gone: a cat that was thinking goes with it, so it isn't still up, ducking away,
+    /// when the panel next appears.
+    private func restCat() {
+        guard model.cat == .thinking else { return }
+        endTrack("cat")
+        catUp = false
+        model.catRise = 0
+    }
+
+    /// Up over the edge, a little past its height, and settled.
+    private func raiseCat(after delay: Double = 0) {
+        let from = model.catRise
+        track("cat", lasting: delay + 0.42, finish: { [weak self] in self?.model.catRise = 1 }) { [weak self] elapsed in
             guard let self else { return false }
-            let t = (elapsed - 0.28) / 0.42
+            let t = (elapsed - delay) / 0.42
             guard t > 0 else { return true }
             guard t < 1 else {
                 self.model.catRise = 1
                 return false
             }
             let c = 1.9, u = t - 1
-            self.model.catRise = 1 + (c + 1) * u * u * u + c * u * u
+            self.model.catRise = from + (1 - from) * (1 + (c + 1) * u * u * u + c * u * u)
             return true
         }
     }
@@ -705,7 +829,7 @@ final class CandidatePanel {
         let defaultBarHeight: CGFloat = model.vertical
             ? CGFloat(max(model.candidates.count, 5)) * 32 + (model.showPinyin ? 48 : 34)
             : (model.showPinyin ? 62 : 46)
-        let barHeight = model.barSize.height > 0 ? model.barSize.height : defaultBarHeight
+        let barHeight = model.barSize.height > 0 ? model.barSize.height : defaultBarHeight * model.textSize.scale
         let size = model.mode == .candidates ? CGSize(width: max(measured.width, model.vertical ? 176 : 200), height: barHeight) : measured
         let gap: CGFloat = 6
         let margin = Self.margin

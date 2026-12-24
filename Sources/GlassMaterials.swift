@@ -17,8 +17,15 @@ struct Ink<Content: View>: View {
         let pivot = style.inkPivot, gain = style.inkGain
         ZStack {
             Rectangle().fill(Color(white: style.inkShadow))
-                .mask { content(.ink).blur(radius: 0.7).offset(y: 0.75) }
+                .mask { content(.ink).blur(radius: style.inkShadowBlur).offset(y: 0.75) }
                 .blendMode(.colorBurn)
+            if style.liquid {
+                // Liquid glass keeps the page's detail, so what is right under a stroke can be light
+                // at one end and dark at the other. The ink goes by a light meter instead: the
+                // system's deepest blur, seen only through the letters, which averages the page
+                // around them, so a word is one colour or the other. The steps below turn it to ink.
+                LightMeter().mask { content(.ink) }
+            }
             Rectangle().fill(Color(white: 0.5)).mask { content(.neutral) }.blendMode(.saturation)
             layer(.white, .difference)
             layer(Color(white: pivot + 0.5 / gain), .plusDarker)
@@ -64,25 +71,39 @@ struct Lens: View {
 
     private enum LensMode {
         case off, soft, flow(Color)
+
+        var isFlow: Bool { if case .flow = self { true } else { false } }
     }
 
     private func lens(mode: LensMode) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let g = min(max(glowLevel, 0), 1)
-        let white: Double = {
-            if style.border { return 0.3 }
-            switch mode {
-            case .off: return 0.21
-            case .soft: return 0.06
-            case .flow: return 0.10
-            }
+        // How light it makes light glass, and the grey it raises dark glass to.
+        let lift = style.border ? 0.21 : 0.15
+        let floor: Double = {
+            if style.border { return 0.49 }
+            if case .flow = mode { return 0.32 }
+            return 0.40
         }()
         return ZStack {
+            if style.liquid, case .off = mode {
+                // On liquid glass, a thin fill that's part of it: a shade on light glass and a
+                // light on dark, with an edge of its own.
+                shape.fill(Color(white: style.border ? 0.80 : 0.89)).blendMode(.multiply)
+                shape.fill(Color(white: style.border ? 0.26 : 0.17)).blendMode(.screen)
+            } else {
+                // A breath of shade under the light, which lifts it off pale glass, where white on
+                // near-white wouldn't show much by itself; on dark glass it all but disappears.
+                shape.fill(Color(white: 0.93))
+                    .blur(radius: 5)
+                    .offset(y: 1.5)
+                    .blendMode(.multiply)
+            }
             if case .soft = mode {
                 // Dual-optics soft glow aligned with v0.8.1 on BOTH light and dark pages:
-                // 1) Low-RGB `.colorDodge` lifts light glass (`0.855`) to radiant goose-yellow
-                //    `(1.0, 0.99, 0.89)` while barely moving dark glass (`0.18 → 0.25`);
-                // 2) Soft goose-yellow halo (`.multiply`) adds the airy outer edge on light glass;
+                // 1) Low-RGB `.colorDodge` lifts light glass (`0.92`) to radiant cream while barely
+                //    moving dark glass (`0.30 → 0.34`);
+                // 2) Soft goose-yellow halo (`.multiply`) warms it and adds the airy outer edge;
                 // 3) Moonlight (`.lighten`) sets dark glass to serene silvery-blue `(0.36, 0.40, 0.47)`
                 //    (safely below `inkPivot = 0.58`) while having literally zero effect on light glass.
                 shape.fill(style.sunLensDodge.opacity(g))
@@ -96,16 +117,18 @@ struct Lens: View {
                     .padding(.horizontal, 2)
                     .blur(radius: 7)
                     .blendMode(.lighten)
-            } else {
-                shape.fill(Color.white.opacity(white))
+            } else if !style.liquid || mode.isFlow {
+                // Light on light glass, by a dodge that hardly touches dark; and on dark glass a grey it
+                // is raised to and never past, so the light can't carry dark glass over the ink's pivot
+                // and turn part of a word black.
+                shape.fill(Color(white: lift))
                     .padding(.horizontal, 2)
                     .blur(radius: 6)
-                    .blendMode(.plusLighter)
-                // Held just short of full white, so on a light page the glow is soft, not a glare.
-                shape.fill(Color(white: 0.94))
+                    .blendMode(.colorDodge)
+                shape.fill(Color(white: floor))
                     .padding(.horizontal, 2)
                     .blur(radius: 6)
-                    .blendMode(.multiply)
+                    .blendMode(.lighten)
                 if case .flow(let glow) = mode {
                     shape.fill(glow.opacity(0.28 * g))
                         .blur(radius: 7)
@@ -354,7 +377,7 @@ struct LightPool: View {
     }
 }
 
-/// The plate: clear glass that takes its tone from the page, not from the system's appearance.
+/// The plate: frosted glass that takes its tone from the page, not from the system's appearance.
 struct GlassBackground: View {
     let style: LumenStyle
     let radius: CGFloat
@@ -366,24 +389,35 @@ struct GlassBackground: View {
         ZStack {
             if s.solid {
                 shape.fill(s.dark ? Color(white: 0.13) : Color(white: 0.97))
+            } else if s.liquid, #available(macOS 26.0, *) {
+                LiquidGlass(style: s, radius: radius)
             } else if #available(macOS 26.0, *) {
-                Color.clear
-                    .glassEffect(.clear, in: shape)
-                    .environment(\.colorScheme, .dark)
+                // The system's darkest, deepest blur, whatever the appearance: text on the page is
+                // smoothed away to an even tone, and dark pages and light ones stay far apart, for the
+                // tone's curve to part them. (The clear glass it replaces hardly blurred, and over a
+                // page of text it came up blotched, with ink to match.)
+                FrostedBackdrop(material: .hudWindow, dark: true).clipShape(shape)
                 ForEach(Array(s.tone.enumerated()), id: \.offset) { _, step in
-                    shape.fill(Color(white: step.level)).blendMode(step.mode)
+                    shape.fill(Color(white: step.level).opacity(step.share)).blendMode(step.mode)
                 }
             } else {
-                VisualEffectBackground().clipShape(shape)
+                FrostedBackdrop(material: .popover).clipShape(shape)
             }
-            shape.fill(Color.black.opacity(0.16))
+            // Two shadows: a close one that draws the edge, which pale glass on a white page needs,
+            // and a wide one that lifts it. (Liquid glass draws its own edge, and is lighter.)
+            shape.fill(Color.black.opacity(s.liquid ? 0.05 : 0.06))
+                .blur(radius: 2.5)
+                .offset(y: 1)
+                .mask { Outside(shape: shape) }
+                .opacity(min(max(shadowLevel, 0), 1))
+            shape.fill(Color.black.opacity(s.liquid ? 0.11 : 0.16))
                 .blur(radius: 14)
                 .offset(y: 7)
                 .mask { Outside(shape: shape) }
                 .opacity(min(max(shadowLevel, 0), 1))
             if s.border {
                 shape.strokeBorder(Color.white.opacity(0.7), lineWidth: 1).blendMode(.difference)
-            } else {
+            } else if !s.liquid {  // liquid glass has the light on its edge already, bent and moving
                 shape.fill(LinearGradient(stops: [.init(color: .white.opacity(0.09 * s.shine), location: 0),
                                                   .init(color: .white.opacity(0), location: 0.45)],
                                           startPoint: .top, endPoint: .bottom))
@@ -400,14 +434,127 @@ struct GlassBackground: View {
     }
 }
 
-struct VisualEffectBackground: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .popover
-        view.blendingMode = .behindWindow
-        view.state = .active
+/// Liquid glass, as the system's own: clear at its edge, where it bends the page behind it and
+/// catches the light, and softened only under the words.
+///
+/// It's made the way a thick lozenge of glass looks. The whole shape is the system's lens glass, with
+/// no blur and no fill of its own, so the page comes through it in its own colours, bent round the
+/// edge. Over that, inside the edge and fading out into it, lies the system's most diffuse glass,
+/// which keeps the page's colour but melts its letters, and a gentle curve that parts light from
+/// dark, so the ink always has one or the other behind it. Nothing opaque is laid on it anywhere.
+@available(macOS 26.0, *)
+struct LiquidGlass: View {
+    let style: LumenStyle
+    let radius: CGFloat
+    @Environment(\.glassInWindow) private var inWindow
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let inset = style.pt(5)
+        let core = RoundedRectangle(cornerRadius: max(radius - inset, 2), style: .continuous)
+            .inset(by: inset).fill(.black).blur(radius: style.pt(4))
+        ZStack {
+            SystemGlass(kind: .lens, radius: radius)
+            if inWindow {
+                // In Settings the page is in the same window, where the system's glass reads the glass
+                // under it too and comes out dark on white. The page there is known, and plain.
+                Rectangle().fill(Color(white: scheme == .dark ? style.liquidFloor : 0.985)).mask { core }
+            } else {
+                SystemGlass(kind: .diffuse, radius: radius).mask { core }
+                ForEach(Array(style.liquidTone.enumerated()), id: \.offset) { _, step in
+                    Rectangle().fill(Color(white: step.level).opacity(step.share)).mask { core }.blendMode(step.mode)
+                }
+                // The ink's light meter (see Ink) has a say in the glass as well: where the page around is
+                // light on the whole it's lifted, clear of the grey its letters melt into, and where it's
+                // dark, lowered. Print melted on white paper and a blue sky are just as bright by
+                // themselves; only what is round them tells them apart.
+                LightMeter().mask { core }.blendMode(.colorDodge)
+                LightMeter().mask { core }.blendMode(.overlay)
+                Rectangle().fill(Color(white: 0.5).opacity(style.liquidCalm)).mask { core }.blendMode(.saturation)
+                // Deepening takes dark colours, red rock or a green wood, down to black. The page's own
+                // light, where it's lighter than that, gives them back.
+                LightMeter().mask { core }.opacity(style.liquidGlow).blendMode(.lighten)
+            }
+            // To the very edge: the lens shades its ends to black, which on a dark page read as a pipe.
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Color(white: style.liquidFloor)).blendMode(.lighten)
+        }
+    }
+}
+
+/// How light the page is round about, as a grey: the system's deepest blur, which hardly tells a word
+/// from the paper it's on. In Settings the page is in the same window, where the blur would read the
+/// glass under it as well; there the page's brightness is known, and used as it is.
+struct LightMeter: View {
+    @Environment(\.glassInWindow) private var inWindow
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if inWindow {
+            Rectangle().fill(Color(white: scheme == .dark ? 0.25 : 0.6))
+        } else {
+            FrostedBackdrop(material: .hudWindow, dark: true)
+        }
+    }
+}
+
+/// One of the system's own kinds of glass. AppKit offers two, regular and clear, and at this size
+/// both come out frosted: they carry a blur and a pale fill that hide the bending underneath. The
+/// kinds the system draws its bubbles and sidebars with aren't offered, so they're asked for by
+/// number, only where that has been seen to work, and Luma's frosted glass stands in elsewhere.
+@available(macOS 26.0, *)
+struct SystemGlass: NSViewRepresentable {
+    enum Kind: Int {
+        /// Clear through, bending hard at the edge, with a bright rim.
+        case lens = 11
+        /// Deeply diffuse, keeping the colour of what's behind it. The dark one, whatever the
+        /// appearance, for `liquidTone` to work from.
+        case diffuse = 16
+    }
+
+    let kind: Kind
+    let radius: CGFloat
+
+    private static let key = "_variant"
+
+    func makeNSView(context: Context) -> NSGlassEffectView {
+        let view = NSGlassEffectView()
+        view.setValue(kind.rawValue, forKey: Self.key)
+        if kind == .diffuse { view.appearance = NSAppearance(named: .darkAqua) }
+        view.cornerRadius = radius
         return view
     }
 
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+    func updateNSView(_ view: NSGlassEffectView, context: Context) {
+        if view.cornerRadius != radius { view.cornerRadius = radius }
+    }
+
+    static let works = ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 27
+        && NSGlassEffectView.instancesRespond(to: NSSelectorFromString("set" + key + ":"))
+}
+
+/// A system material, blurring what's behind the window, or, in Settings, what's behind it in the
+/// window itself (see `glassInWindow`).
+struct FrostedBackdrop: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+    /// Always the dark one, not the appearance's.
+    var dark = false
+    @Environment(\.glassInWindow) private var inWindow
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.state = .active
+        if dark { view.appearance = NSAppearance(named: .darkAqua) }
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.blendingMode = inWindow ? .withinWindow : .behindWindow
+    }
+}
+
+extension EnvironmentValues {
+    /// The glass lies on something in its own window, not on the page behind it.
+    @Entry var glassInWindow = false
 }

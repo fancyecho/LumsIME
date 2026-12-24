@@ -15,6 +15,7 @@ final class LumaInputController: IMKInputController {
         guard let event, let client = sender as? IMKTextInput else { return false }
         return MainActor.assumeIsolated {
             let handled = bind(client).handle(event)
+            LumaSettings.trace("event \(event.type.rawValue) in \(client.bundleIdentifier() ?? "?"): \(handled ? "taken" : "passed on")")
             // (keyCode and characters exist only on key events: reading them off a click raises.)
             guard event.type == .keyDown || event.type == .flagsChanged else { return handled }
             LumaSettings.debugLog({
@@ -35,7 +36,10 @@ final class LumaInputController: IMKInputController {
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
         if let client = sender as? IMKTextInput {
-            MainActor.assumeIsolated { bind(client).activated() }
+            MainActor.assumeIsolated {
+                LumaSettings.trace("activated in \(client.bundleIdentifier() ?? "?"), \(type(of: client))")
+                bind(client).activated()
+            }
         }
     }
 
@@ -58,6 +62,7 @@ final class LumaInputController: IMKInputController {
 
     override func menu() -> NSMenu! {
         let menu = NSMenu()
+        MainActor.assumeIsolated { addStyle(to: menu) }
 
         // High-frequency appearance choice: Glow
         menu.addItem(.sectionHeader(title: L10n.t("glow.section", fallback: "光效")))
@@ -91,7 +96,7 @@ final class LumaInputController: IMKInputController {
         }
         // The last deploy failed: say so where the fix starts.
         if MainActor.assumeIsolated({ Rime.shared.lastDeploySucceeded == false }) {
-            let item = menu.addItem(withTitle: L10n.t("menu.deploy_failed", fallback: "部署失败 · 打开配置目录"),
+            let item = menu.addItem(withTitle: L10n.t("menu.deploy_failed", fallback: "词库载入失败 · 打开配置文件夹"),
                                     action: #selector(openConfigFolder(_:)), keyEquivalent: "")
             item.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
         }
@@ -99,8 +104,8 @@ final class LumaInputController: IMKInputController {
         menu.addItem(.separator())
 
         // Unified settings & actions
-        menu.addItem(withTitle: L10n.t("menu.preferences", fallback: "偏好设置…"), action: #selector(openPreferences(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: L10n.t("menu.redeploy", fallback: "重新部署"), action: #selector(redeploy(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("menu.preferences", fallback: "设置…"), action: #selector(openPreferences(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("menu.redeploy", fallback: "重新载入词库"), action: #selector(redeploy(_:)), keyEquivalent: "")
         let available = MainActor.assumeIsolated { Updater.shared.available?.version }
         let checkTitle = available.map { L10n.f("menu.update_to", fallback: "更新到 %@…", $0) }
             ?? L10n.t("menu.check_updates", fallback: "检查更新…")
@@ -110,6 +115,44 @@ final class LumaInputController: IMKInputController {
         let about = menu.addItem(withTitle: "Luma 拼音 \(Updater.currentVersion)", action: nil, keyEquivalent: "")
         about.isEnabled = false
         return menu
+    }
+
+    /// 候选栏 or 描红, and with 描红 how it goes in the app being typed in: what's used there, why, and
+    /// a way to say otherwise.
+    @MainActor private func addStyle(to menu: NSMenu) {
+        guard PageLayers.works else { return }
+        menu.addItem(.sectionHeader(title: L10n.t("prefs.style", fallback: "样式")))
+        for (style, action) in [(LumaStyle.bar, #selector(useBar(_:))), (.inline, #selector(useInline(_:)))] {
+            let item = menu.addItem(withTitle: style.title, action: action, keyEquivalent: "")
+            item.state = style == LumaSettings.style ? .on : .off
+        }
+        guard LumaSettings.style == .inline, let app = engine?.clientBundleID else { return menu.addItem(.separator()) }
+        let name = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app).map { FileManager.default.displayName(atPath: $0.path) } ?? app
+        let here = NSMenu(), choice = InlineApps.shared.choice(app)
+        if let line = InlineApps.shared.status(app) {
+            here.addItem(withTitle: line, action: nil, keyEquivalent: "").isEnabled = false
+            here.addItem(.separator())
+        }
+        for (kind, title, action) in [(InlineChoice.auto, L10n.t("inline.choice.auto", fallback: "自动判断"), #selector(inlineAuto(_:))),
+                                      (.inline, L10n.t("inline.choice.inline", fallback: "尽量用描红"), #selector(inlineAlways(_:))),
+                                      (.bar, L10n.t("inline.choice.bar", fallback: "总是用候选栏"), #selector(inlineNever(_:)))] {
+            here.addItem(withTitle: title, action: action, keyEquivalent: "").state = kind == choice ? .on : .off
+        }
+        let item = menu.addItem(withTitle: L10n.f("inline.in_app", fallback: "在「%@」里", (name as NSString).deletingPathExtension), action: nil, keyEquivalent: "")
+        item.submenu = here
+        menu.addItem(.separator())
+    }
+
+    @objc func useBar(_ sender: Any?) { MainActor.assumeIsolated { PreferencesStore.shared.setStyle(.bar) } }
+    @objc func useInline(_ sender: Any?) { MainActor.assumeIsolated { PreferencesStore.shared.setStyle(.inline) } }
+    @objc func inlineAuto(_ sender: Any?) { chooseHere(.auto) }
+    @objc func inlineAlways(_ sender: Any?) { chooseHere(.inline) }
+    @objc func inlineNever(_ sender: Any?) { chooseHere(.bar) }
+    private func chooseHere(_ choice: InlineChoice) {
+        MainActor.assumeIsolated {
+            guard let app = engine?.clientBundleID else { return }
+            PreferencesStore.shared.setInlineChoice(choice, for: app)
+        }
     }
 
     @objc func useGlowOff(_ sender: Any?) { MainActor.assumeIsolated { PreferencesStore.shared.setGlow(.off) } }
@@ -191,9 +234,22 @@ private final class ClientSink: TextSink {
         client.setMarkedText(text, selectionRange: NSRange(location: caret, length: 0), replacementRange: noReplacement)
     }
 
+    /// Where the word being typed began. It's asked once, before anything is in the line, and the system
+    /// remembers the answer; the word begins there however long it gets.
+    private var began: NSRect?
+
+    func wordBegins() -> NSRect {
+        _ = page.refresh()
+        let rect = page.line(at: 0).rect
+        began = rect.height > 0 ? rect : nil
+        return rect
+    }
+
     func caretRect() -> NSRect {
         var rect = NSRect.zero
         _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &rect)
+        // (An answer given before the field was ready is about nothing in particular.)
+        if let began, client.markedRange().length > 0, client.markedRange().location != NSNotFound, rect.height < began.height * 0.6 { return began }
         return rect
     }
 
@@ -207,6 +263,23 @@ private final class ClientSink: TextSink {
               !text.isEmpty else { return nil }
         return String(text.suffix(count))
     }
+
+    private var page: IMKPageClient { IMKPageClient(client: client) }
+
+    private var draws: TextEngine { TextEngine.of(client.bundleIdentifier()) }
+
+    func inlineAnswers(_ text: String, start: NSRect?, window: NSRect?) -> InlineAnswers {
+        page.inlineAnswers(text, start: start, window: window)
+    }
+
+    func pageWindow(at point: CGPoint) -> PageWindow? { PageWindow.at(point, of: client.bundleIdentifier()) }
+    var slack: CGFloat { draws.slack }
+
+    func following() -> InlineFollowing { page.following() }
+    func nextLine() -> NSRect? { page.nextLine() }
+    func inventory(length: Int) -> String { page.inventory(length: length) }
+    func fontSize() -> CGFloat? { draws.tellsType ? page.line(at: 0).font?.pointSize : nil }
+    func plainAttributes() -> [NSAttributedString.Key: Any] { TextEngine.plain }
 
     func markedAttributes() -> [NSAttributedString.Key: Any] {
         let fallback: [NSAttributedString.Key: Any] = [.underlineStyle: NSUnderlineStyle.single.rawValue]

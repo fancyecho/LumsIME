@@ -13,7 +13,7 @@ enum AIProvider: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .deepseekFlash: return "DeepSeek V4.1 Flash (1017)"
+        case .deepseekFlash: return "DeepSeek V4.1 Flash"
         case .deepseekPro: return "DeepSeek V4 Pro"
         case .custom: return L10n.t("prefs.ai.provider.custom", fallback: "自定义（OpenAI 兼容）")
         }

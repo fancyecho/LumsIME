@@ -5,18 +5,22 @@ import SwiftUI
 // what was written carries a feeling, and the cat that keeps an eye on the candidates.
 
 extension LumaSettings {
-    /// The cat peeking up from the end of the bar. `--cat off` hides it (for screenshots).
-    static var companion: Bool {
+    /// When the cat shows. `--cat off|thinking|always` overrides it (for screenshots). (It was a
+    /// switch once, on or off: on was always there.)
+    static var cat: LumaCat {
         get {
-            if let arg = argument("--cat") { return arg != "off" }
-            return UserDefaults.standard.object(forKey: "companion") as? Bool ?? true
+            if let arg = argument("--cat"), let cat = LumaCat(rawValue: arg) { return cat }
+            let saved = UserDefaults.standard.object(forKey: "companion")
+            if let name = saved as? String { return LumaCat(rawValue: name) ?? .thinking }
+            return (saved as? Bool).map { $0 ? .always : .off } ?? .thinking
         }
-        set { UserDefaults.standard.set(newValue, forKey: "companion") }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "companion") }
     }
 
-    /// 上屏光点: the light of a committed word flying from the bar into the text.
+    /// 上屏光点: the light of a committed word flying from the bar into the text. Off by default:
+    /// it plays at every word, and the bar is meant to be quiet.
     static var landingLight: Bool {
-        get { UserDefaults.standard.object(forKey: "landingLight") as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: "landingLight") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "landingLight") }
     }
 
@@ -27,23 +31,74 @@ extension LumaSettings {
     }
 }
 
+/// When the cat peeks up from the end of the bar.
+enum LumaCat: String, CaseIterable, Identifiable {
+    /// `thinking`: only while AI assist waits for an answer, in the page arrows' place, so it takes
+    /// no room. `always`: at the end of the bar, which keeps room for it.
+    case off, thinking, always
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return L10n.t("cat.off", fallback: "不出现")
+        case .thinking: return L10n.t("cat.thinking", fallback: "AI 思考时")
+        case .always: return L10n.t("cat.always", fallback: "一直在")
+        }
+    }
+}
+
+/// Set expressions that carry a feeling, recognised only as the whole of a phrase: 我想你了 is one,
+/// 我想你应该先看看 isn't, and neither is 不开心 or 困难. Reading a feeling into words that don't have
+/// it is worse than missing one, so anything unfamiliar around the expression rules it out.
+struct SetPhrases {
+    /// The expressions themselves.
+    var said: [String]
+    /// Greetings that may follow a name (妈妈晚安, 祝小明生日快乐).
+    var greetings: [String] = []
+    /// A character that carries it by being repeated, and how many times at least (哈哈哈).
+    var repeated: (Set<Character>, atLeast: Int)? = nil
+
+    /// What may stand before and after without changing what is meant.
+    private static let before = ["祝", "祝你", "祝您", "祝大家", "我", "我们", "你们", "大家", "真的", "真", "好", "太", "很", "超",
+                                 "超级", "也", "都", "先", "就", "那", "非常", "十分", "有点", "宝贝", "亲爱的"]
+    private static let after = ["啊", "呀", "啦", "哦", "噢", "喔", "哟", "嘛", "哈", "呢", "了", "吧", "你", "您", "你们", "大家", "各位",
+                                "宝贝", "老师", "！", "!", "～", "~", "。", "…"]
+    /// In what stands before a greeting, these mean it isn't a name.
+    private static let notInNames = Set("不没别未说道句个的是")
+
+    func matches(_ text: String) -> Bool {
+        if let (characters, atLeast) = repeated, text.count >= atLeast, text.allSatisfy(characters.contains) { return true }
+        return (said + greetings).contains { phrase in
+            guard let range = text.range(of: phrase), Self.made(text[range.upperBound...], of: Self.after) else { return false }
+            let lead = text[..<range.lowerBound]
+            if Self.made(lead, of: Self.before) { return true }
+            return greetings.contains(phrase) && lead.count <= 5 && lead.allSatisfy { $0.isHan && !Self.notInNames.contains($0) }
+        }
+    }
+
+    /// Whether `text` is nothing but `pieces`, one after another.
+    private static func made(_ text: Substring, of pieces: [String]) -> Bool {
+        text.isEmpty || pieces.contains { text.hasPrefix($0) && made(text.dropFirst($0.count), of: pieces) }
+    }
+}
+
 /// A feeling in what was committed, and the flourish it gets at the caret.
 enum Mood: String, CaseIterable {
     case celebrate, goodnight, love, cheer, laugh, thanks
 
     /// The first feeling `text` carries, in this order of precedence.
-    static func of(_ text: String) -> Mood? {
-        allCases.first { mood in mood.cues.contains { text.contains($0) } }
-    }
+    static func of(_ text: String) -> Mood? { allCases.first { $0.phrases.matches(text) } }
 
-    private var cues: [String] {
+    private var phrases: SetPhrases {
         switch self {
-        case .celebrate: return ["生日快乐", "新年快乐", "节日快乐", "圣诞快乐", "中秋快乐", "恭喜", "祝贺", "🎉"]
-        case .goodnight: return ["晚安", "好梦", "睡了"]
-        case .love: return ["爱你", "喜欢你", "想你", "么么哒", "亲亲", "❤️"]
-        case .cheer: return ["加油", "冲鸭", "你可以的", "必胜"]
-        case .laugh: return ["哈哈哈", "笑死", "嘿嘿嘿", "😂"]
-        case .thanks: return ["谢谢", "感谢", "多谢", "辛苦了"]
+        case .celebrate: return SetPhrases(said: ["恭喜", "恭喜发财", "恭喜恭喜", "祝贺", "🎉"],
+                                           greetings: ["生日快乐", "新年快乐", "节日快乐", "圣诞快乐", "中秋快乐", "新春快乐"])
+        case .goodnight: return SetPhrases(said: ["好梦", "做个好梦", "睡了", "睡觉了"], greetings: ["晚安"])
+        case .love: return SetPhrases(said: ["爱你", "喜欢你", "想你", "么么哒", "亲亲", "❤️"])
+        case .cheer: return SetPhrases(said: ["加油", "冲鸭", "你可以的", "必胜"])
+        case .laugh: return SetPhrases(said: ["笑死", "笑死我了", "😂"], repeated: (["哈", "嘿"], atLeast: 3))
+        case .thanks: return SetPhrases(said: ["谢谢", "感谢", "多谢", "辛苦了"])
         }
     }
 
@@ -126,10 +181,17 @@ struct Landing: Equatable {
 enum CatFace: Equatable {
     case calm, happy, sleepy, surprised
 
+    private static let whenSleepy = SetPhrases(said: ["好梦", "好困", "困了", "困死", "睡了", "睡觉", "睡觉了", "好累", "累了", "累死"],
+                                           greetings: ["晚安"])
+    private static let whenHappy = SetPhrases(said: ["开心", "高兴", "太好了", "好耶", "真棒", "太棒", "喜欢", "喜欢你", "爱你"],
+                                          greetings: ["生日快乐", "新年快乐", "节日快乐", "圣诞快乐", "中秋快乐", "新春快乐"],
+                                          repeated: (["哈", "嘿"], atLeast: 2))
+    private static let whenSurprised = SetPhrases(said: ["天哪", "天啊", "卧槽", "我靠", "震惊", "居然", "竟然", "不会吧"])
+
     static func of(_ text: String) -> CatFace {
-        if ["晚安", "好梦", "困", "睡", "累"].contains(where: text.contains) { return .sleepy }
-        if ["哈哈", "嘿嘿", "开心", "太好了", "好耶", "真棒", "太棒", "喜欢", "爱你", "快乐"].contains(where: text.contains) { return .happy }
-        if ["天哪", "天啊", "卧槽", "我靠", "震惊", "居然", "竟然", "不会吧"].contains(where: text.contains) { return .surprised }
+        if whenSleepy.matches(text) { return .sleepy }
+        if whenHappy.matches(text) { return .happy }
+        if whenSurprised.matches(text) { return .surprised }
         return .calm
     }
 }

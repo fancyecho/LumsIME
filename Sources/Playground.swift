@@ -102,12 +102,10 @@ final class Playground: NSObject, NSApplicationDelegate {
     /// something to show through.
     private func setUpStill() {
         let vertical = LumaSettings.layout == .vertical
-        let size = NSSize(width: 820, height: vertical ? 440 : 330)
-        window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                          styleMask: [.titled, .closable, .fullSizeContentView],
-                          backing: .buffered, defer: false)
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
+        let size = NSSize(width: 820, height: vertical ? 396 : 216)
+        // Without a frame: a scene to its corners, with nothing of the desktop behind showing round them.
+        window = SceneWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                             backing: .buffered, defer: false)
         let container = NSView(frame: NSRect(origin: .zero, size: size))
         let backdrop = NSHostingView(rootView: Backdrop())
         backdrop.frame = container.bounds
@@ -115,7 +113,7 @@ final class Playground: NSObject, NSApplicationDelegate {
         container.addSubview(backdrop)
         window.contentView = container
 
-        let card = NSVisualEffectView(frame: NSRect(x: 34, y: size.height - 52 - 128, width: size.width - 68, height: 128))
+        let card = NSVisualEffectView(frame: NSRect(x: 44, y: size.height - 44 - 128, width: size.width - 88, height: 128))
         card.material = .contentBackground
         card.blendingMode = .withinWindow
         card.state = .active
@@ -127,8 +125,12 @@ final class Playground: NSObject, NSApplicationDelegate {
         card.addSubview(scroll)
         container.addSubview(card)
         textView.string = "好的设计，"
-        textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+        let caret = (textView.string as NSString).length
+        // `--busy` writes on below the caret, so the panel lies over text.
+        if CommandLine.arguments.contains("--busy") { textView.string += "\n" + PanelPreview.passage }
+        textView.setSelectedRange(NSRange(location: caret, length: 0))
         window.center()
+        window.level = .floating  // so a screenshot shows this scene, whatever else is in front
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -217,6 +219,11 @@ final class Playground: NSObject, NSApplicationDelegate {
                                            isARepeat: false, keyCode: keyCode) else { return }
         if type == .flagsChanged { textView.flagsChanged(with: event) } else { textView.keyDown(with: event) }
     }
+}
+
+/// The still scene's window: borderless, but still the key window, so its caret shows.
+private final class SceneWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
 }
 
 final class PlaygroundTextView: NSTextView, TextSink {

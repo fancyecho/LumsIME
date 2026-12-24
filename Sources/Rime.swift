@@ -19,6 +19,9 @@ struct RimeState: Equatable {
     var input = ""
     var preedit = ""
     var caret = 0  // UTF-16 offset into `preedit`
+    /// The part of `preedit` the candidates stand for: before it, what has been chosen already;
+    /// after it, letters the highlighted one leaves over.
+    var segment = NSRange(location: 0, length: 0)
     var candidates: [RimeCandidateItem] = []
     var highlighted = 0
     var pageNo = 0
@@ -256,6 +259,8 @@ final class Rime {
                 if comp.length > 0, let p = comp.preedit {
                     st.preedit = String(cString: p)
                     st.caret = utf16Offset(p, Int(comp.cursor_pos))
+                    let start = utf16Offset(p, Int(comp.sel_start)), end = utf16Offset(p, Int(comp.sel_end))
+                    st.segment = NSRange(location: start, length: max(0, end - start))
                 }
                 let menu = ctx.menu
                 st.pageNo = Int(menu.page_no)

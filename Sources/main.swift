@@ -91,6 +91,27 @@ if let tab = LumaSettings.argument("--preview-prefs") {
     app.run()
 }
 
+if let dir = LumaSettings.argument("--inline-check") {
+    // Types in real text fields, off screen, to see which carry 描红 and how it looks there.
+    LumaPaths.bootRime(logToStderr: false)
+    Rime.shared.start(fullCheck: false, wait: true)
+    app.setActivationPolicy(.prohibited)
+    let check = MainActor.assumeIsolated { InlineCheck(folder: dir, only: LumaSettings.argument("--only")) }
+    DispatchQueue.main.async { MainActor.assumeIsolated { check.run() } }
+    withExtendedLifetime(check) { app.run() }
+}
+
+if let which = LumaSettings.argument("--preview-notice") {
+    // Shows a floating notice (grammar or deploy), to see how it looks. The grammar one is live:
+    // its buttons answer for real.
+    LumaPaths.bootRime(logToStderr: false)
+    app.setActivationPolicy(.accessory)
+    MainActor.assumeIsolated {
+        if which == "deploy" { DeployNotice.shared.present() } else { GrammarOffer.shared.present() }
+    }
+    app.run()
+}
+
 if let which = LumaSettings.argument("--preview-update") {
     // Shows an update prompt (offer, installing or failed) for the latest release, to see how it
     // looks. Nothing is installed unless "Update Now" is chosen.

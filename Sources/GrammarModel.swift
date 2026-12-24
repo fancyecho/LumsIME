@@ -7,7 +7,7 @@ import Observation
 /// 这个价格太贵了 instead of 这个家个. Support/rime/luma.yaml names it, and octagram looks for it in
 /// the user folder.
 ///
-/// At 390 MB it isn't bundled: it's downloaded once in the background, checked against its SHA-256,
+/// At 390 MB it isn't bundled: once the user agrees (see GrammarOffer), it's downloaded in the background, checked against its SHA-256,
 /// and then Rime is restarted to load it. Until then the sentence maker works as it did without one.
 ///
 /// Downloading on its own, it waits for a network that isn't metered or in Low Data Mode, picks up
@@ -29,6 +29,11 @@ final class GrammarModel: NSObject {
     nonisolated static var path: String { LumaPaths.user + "/" + fileName }
     /// Where an interrupted download can be picked up from, kept between attempts and launches.
     nonisolated static var resumePath: String { LumaPaths.user + "/.grammar-download.resume" }
+    /// It's here, or a download of it was begun: how Luma knows it's wanted where the user was
+    /// never asked (before 0.10 it was downloaded without asking).
+    nonisolated static var underWay: Bool {
+        [path, resumePath].contains(where: FileManager.default.fileExists) || UserDefaults.standard.integer(forKey: failuresKey) > 0
+    }
 
     enum State: Equatable {
         /// `waiting`: an automatic download holding off for an unmetered network.
@@ -41,7 +46,7 @@ final class GrammarModel: NSObject {
     @ObservationIgnored private var session: URLSession?
     @ObservationIgnored private var retryWork: DispatchWorkItem?
 
-    private static let failuresKey = "grammarModel.failures"
+    nonisolated private static let failuresKey = "grammarModel.failures"
     private static let retryAfterKey = "grammarModel.retryAfter"
     private static let mismatchKey = "grammarModel.mismatch"
     /// Marks on a task, read from the delegate's queue.
@@ -63,13 +68,13 @@ final class GrammarModel: NSObject {
     var menuTitle: String {
         switch state {
         case .ready, .absent:
-            return L10n.t("prefs.grammar", fallback: "万象语法模型")
+            return L10n.t("prefs.grammar", fallback: "语法模型")
         case .waiting:
-            return L10n.t("menu.grammar_waiting", fallback: "语法模型 · 等待非计费网络")
+            return L10n.t("menu.grammar_waiting", fallback: "语法模型 · 等待不限流量的网络")
         case .downloading(let done):
             return L10n.f("menu.grammar_downloading", fallback: "语法模型 · 下载中 %d%%", Int(done * 100))
         case .verifying:
-            return L10n.t("menu.grammar_verifying", fallback: "语法模型 · 校验中")
+            return L10n.t("menu.grammar_verifying", fallback: "语法模型 · 正在检查文件")
         case .failed:
             return mismatch
                 ? L10n.t("menu.grammar_mismatch", fallback: "语法模型 · 文件与预期不符，点击重试")
@@ -82,9 +87,9 @@ final class GrammarModel: NSObject {
         switch state {
         case .ready: return L10n.t("prefs.grammar.ready", fallback: "已启用")
         case .absent: return L10n.t("prefs.grammar.absent", fallback: "未下载")
-        case .waiting: return L10n.t("prefs.grammar.waiting", fallback: "等待非计费网络")
+        case .waiting: return L10n.t("prefs.grammar.waiting", fallback: "等待不限流量的网络")
         case .downloading(let done): return L10n.f("prefs.grammar.downloading", fallback: "下载中 %d%%", Int(done * 100))
-        case .verifying: return L10n.t("prefs.grammar.verifying", fallback: "校验中…")
+        case .verifying: return L10n.t("prefs.grammar.verifying", fallback: "正在检查文件…")
         case .failed:
             return mismatch
                 ? L10n.t("prefs.grammar.mismatch", fallback: "文件与预期不符")
@@ -95,7 +100,9 @@ final class GrammarModel: NSObject {
     /// At launch: fetches the model if it's wanted and missing, once typing has settled down, or
     /// once the wait after the last failure is over.
     func scheduleDownload() {
-        guard LumaSettings.grammarModel, state == .absent || state == .failed else { return }
+        guard state == .absent || state == .failed else { return }
+        guard LumaSettings.grammarModelChosen || Self.underWay else { return GrammarOffer.shared.schedule() }
+        guard LumaSettings.grammarModel else { return }
         let retryAfter = UserDefaults.standard.object(forKey: Self.retryAfterKey) as? Date
         scheduleRetry(after: max(30, retryAfter?.timeIntervalSinceNow ?? 0))
     }
@@ -117,10 +124,10 @@ final class GrammarModel: NSObject {
 
     /// The menu item or Preferences toggle: on fetches the model; off cancels a download,
     /// or removes the file (390 MB) and restarts Rime without it.
-    func setEnabled(_ enabled: Bool) {
+    func setEnabled(_ enabled: Bool, atOnce: Bool = true) {
         if enabled {
             LumaSettings.grammarModel = true
-            if state == .absent || state == .failed { download() }
+            if state == .absent || state == .failed { download(userInitiated: atOnce) }
         } else {
             LumaSettings.grammarModel = false
             retryWork?.cancel()

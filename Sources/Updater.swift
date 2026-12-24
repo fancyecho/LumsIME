@@ -40,9 +40,9 @@ final class Updater: NSObject {
             switch self {
             case .noAsset: return L10n.t("updater.err.no_asset", fallback: "发布中没有 LumaIME.zip")
             case .badResponse(let code): return L10n.f("updater.err.bad_response", fallback: "GitHub 返回 HTTP %d", code)
-            case .missingChecksum: return L10n.t("updater.err.missing_checksum", fallback: "发布缺少 SHA-256 校验信息，已拒绝自动安装")
-            case .checksum: return L10n.t("updater.err.checksum", fallback: "下载文件 SHA-256 校验失败")
-            case .signature: return L10n.t("updater.err.signature", fallback: "安装包数字签名验证失败")
+            case .missingChecksum: return L10n.t("updater.err.missing_checksum", fallback: "这个版本缺少校验信息，为安全起见没有安装")
+            case .checksum: return L10n.t("updater.err.checksum", fallback: "下载的文件不完整或被改动过，没有安装")
+            case .signature: return L10n.t("updater.err.signature", fallback: "安装包的签名不对，没有安装")
             case .invalidBundle(let why): return L10n.f("updater.err.invalid_bundle", fallback: "安装包无效：%@", why)
             case .command(let what): return L10n.f("updater.err.command", fallback: "%@ 执行失败", what)
             }
@@ -386,7 +386,7 @@ final class Updater: NSObject {
             add(alert, L10n.t("updater.btn.ok", fallback: "好"), #selector(close))
         case .installing(let r):
             alert.messageText = L10n.f("updater.installing.title", fallback: "正在更新到 %@…", r.version)
-            alert.informativeText = L10n.t("updater.installing.body", fallback: "正在下载、校验并编译词库，大约需要半分钟，期间可以照常打字。")
+            alert.informativeText = L10n.t("updater.installing.body", fallback: "大约需要半分钟，期间可以照常打字。")
             alert.accessoryView = progressView()
             add(alert, L10n.t("updater.btn.hide", fallback: "后台进行"), #selector(close))
         case .done(let r):
@@ -493,7 +493,7 @@ final class Updater: NSObject {
         switch phase {
         case .downloading(let done): return L10n.f("updater.step.download", fallback: "正在下载… %d%%", Int(done * 100))
         case .verifying: return L10n.t("updater.step.verify", fallback: "正在校验签名…")
-        case .building: return L10n.t("updater.step.build", fallback: "正在编译词库…")
+        case .building: return L10n.t("updater.step.build", fallback: "正在准备词库…")
         case .installing: return L10n.t("updater.step.install", fallback: "正在安装…")
         }
     }

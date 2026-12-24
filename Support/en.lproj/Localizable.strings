@@ -4,16 +4,16 @@
 "glow.flow" = "Flow";
 "layout.horizontal" = "Horizontal";
 "layout.vertical" = "Vertical";
-"prefs.layout" = "Candidate layout";
+"prefs.layout" = "Layout";
 
 "menu.ai_assist" = "AI Assist";
 "menu.typo" = "Typo Correction";
 "menu.preferences" = "Settings…";
-"menu.redeploy" = "Redeploy";
+"menu.redeploy" = "Reload Dictionaries";
 "menu.check_updates" = "Check for Updates…";
 "menu.update_to" = "Update to %@…";
 "menu.grammar_downloading" = "Grammar Model · Downloading %d%%";
-"menu.grammar_verifying" = "Grammar Model · Verifying";
+"menu.grammar_verifying" = "Grammar Model · Checking the file";
 "menu.grammar_failed" = "Grammar Model · Failed, click to retry";
 "menu.grammar_waiting" = "Grammar Model · Waiting for an unmetered network";
 "menu.grammar_mismatch" = "Grammar Model · Unexpected file, click to retry";
@@ -28,26 +28,22 @@
 "prefs.tab.ai" = "AI Assist";
 "prefs.tab.updates" = "Updates";
 
-"prefs.section.glow" = "Glow";
-"prefs.glow" = "Glow effect";
-"prefs.glow.footer" = "Soft glows warm golden sunlight by day and serene silvery moonlight by night; Flow blooms on dark pages and fades into neutral glass on light pages.";
-"prefs.section.panel" = "Panel & Motion";
-"prefs.show_pinyin" = "Show pinyin in panel";
-"prefs.show_pinyin.desc" = "Display tone-marked pinyin above the candidates.";
+"prefs.glow" = "Glow";
+"prefs.section.panel" = "Candidates";
+"prefs.show_pinyin" = "Show pinyin";
+"prefs.show_pinyin.desc" = "Tone-marked pinyin above the candidates.";
 "prefs.landing_light" = "Landing light";
-"prefs.landing_light.desc" = "A bead of light arcs from the chosen word into the caret on commit.";
-"prefs.companion" = "Cat";
-"prefs.companion.desc" = "Peeks up from the bottom-right edge after a pause and follows your selection.";
+"prefs.landing_light.desc" = "The word you choose becomes a bead of light that flies to the caret.";
 "prefs.moments" = "Little moments";
-"prefs.moments.desc" = "Subtle flourishes for special phrases like 晚安 or 生日快乐, at most once a day each.";
+"prefs.moments.desc" = "A small flourish by the caret when you write 生日快乐 or 晚安. Each plays at most once a day.";
 
 "prefs.section.smart" = "Sentences & Correction";
-"prefs.grammar" = "Wanxiang Grammar Model";
-"prefs.grammar.desc" = "About 390 MB, downloaded in the background on an unmetered network and SHA-256 verified, for better sentences; deleted when turned off.";
+"prefs.grammar" = "Grammar model";
+"prefs.grammar.desc" = "Better long sentences, and fewer slips like 把 for 吧 or 在 for 再. About 390 MB, downloaded in the background on an unmetered network; deleted when turned off.";
 "prefs.grammar.ready" = "Active";
 "prefs.grammar.absent" = "Not installed";
 "prefs.grammar.downloading" = "Downloading %d%%";
-"prefs.grammar.verifying" = "Verifying…";
+"prefs.grammar.verifying" = "Checking the file…";
 "prefs.grammar.failed" = "Failed";
 "prefs.grammar.waiting" = "Waiting for an unmetered network";
 "prefs.grammar.mismatch" = "Unexpected file";
@@ -60,11 +56,11 @@
 "prefs.habits" = "Learn word habits";
 "prefs.habits.desc" = "Remembers which word usually follows which locally without any network access.";
 "prefs.habits.learned" = "Learned pairs";
-"prefs.clear" = "Clear";
+"prefs.clear" = "Clear…";
 "prefs.section.dict" = "Dictionaries & Config";
 "prefs.open_config" = "Open Config Folder";
-"prefs.redeploy" = "Redeploy";
-"prefs.redeploy.running" = "Redeploying…";
+"prefs.redeploy" = "Reload Dictionaries";
+"prefs.redeploy.running" = "Reloading…";
 
 "prefs.ai.enable" = "Enable AI Assist";
 "prefs.ai.enable.desc" = "Suggests slang, names and technical terms in a dedicated right-hand lane (8/9/0 or Tab) without moving existing candidates.";
@@ -73,7 +69,6 @@
 "prefs.ai.provider.custom" = "Custom (OpenAI-compatible)";
 "prefs.ai.base_url" = "Base URL";
 "prefs.ai.model" = "Model";
-"prefs.ai.model_id" = "Model ID";
 "prefs.ai.get_key" = "Get DeepSeek API Key";
 "prefs.ai.test" = "Test Connection";
 "prefs.ai.testing" = "Connecting…";
@@ -81,15 +76,15 @@
 "prefs.ai.test_empty" = "(no result)";
 "prefs.ai.section.context" = "Context & Privacy";
 "prefs.ai.use_context" = "Use preceding text";
-"prefs.ai.use_context.desc" = "Sends up to 40 characters before the caret for better accuracy. Clears on field switch, cursor move or 3 min idle.";
+"prefs.ai.use_context.desc" = "Also sends up to 40 characters before the caret, for better guesses. Cleared when you switch fields, move the caret or pause for 3 minutes.";
 "prefs.ai.excluded" = "Disable AI Assist in these apps";
 "prefs.ai.excluded.desc" = "Password managers and terminals are excluded by default to protect sensitive text.";
 "prefs.ai.excluded.add" = "Add App…";
 "prefs.ai.excluded.reset" = "Reset Defaults";
 "prefs.ai.section.memory" = "On This Mac";
 "prefs.ai.picks" = "Remembered AI picks";
-"prefs.ai.picks.desc" = "Picked AI suggestions are saved locally and lead immediately next time without a request.";
-"prefs.ai.privacy_note" = "When enabled, pending pinyin, local candidates and up to 40 preceding characters (if context is on) are sent to the chosen endpoint. Keys and local memory are stored privately (0600) in ~/Library/Luma.";
+"prefs.ai.picks.desc" = "AI suggestions you pick are remembered, and come first without a request when there's no text before the caret. They and your API key stay on this Mac, where other accounts can't read them.";
+"prefs.ai.privacy_note" = "While it's on, the pinyin you're typing, the local candidates, words you picked for it before and up to 40 characters before the caret are sent to the service you choose. The text before the caret can be left out below.";
 
 "ai.err.not_configured" = "Add an API key and model first";
 "ai.err.insecure" = "Remote endpoints must use HTTPS (HTTP is only allowed for localhost)";
@@ -104,9 +99,9 @@
 
 "updater.err.no_asset" = "The release has no LumaIME.zip";
 "updater.err.bad_response" = "GitHub returned HTTP %d";
-"updater.err.missing_checksum" = "Release has no SHA-256 checksum; automatic install refused";
-"updater.err.checksum" = "The download failed its SHA-256 checksum";
-"updater.err.signature" = "Package signature verification failed";
+"updater.err.missing_checksum" = "This release has no checksum, so it wasn't installed, to be safe";
+"updater.err.checksum" = "The download is incomplete or was altered; nothing was installed";
+"updater.err.signature" = "The package's signature is wrong; nothing was installed";
 "updater.err.invalid_bundle" = "Invalid package: %@";
 "updater.err.command" = "%@ failed";
 
@@ -117,7 +112,7 @@
 "updater.btn.skip" = "Skip This Version";
 "updater.uptodate.title" = "You're Up to Date";
 "updater.installing.title" = "Updating to %@…";
-"updater.installing.body" = "Downloading, verifying and building dictionaries; about half a minute. You can keep typing meanwhile.";
+"updater.installing.body" = "About half a minute. You can keep typing meanwhile.";
 "updater.btn.hide" = "Hide";
 "updater.done.title" = "Updated to %@";
 "updater.done.body" = "The new version starts the next time you type.";
@@ -128,13 +123,13 @@
 "updater.btn.ok" = "OK";
 
 /* 0.9: deploy notice, input options, tips */
-"deploy.failed.title" = "Dictionaries failed to deploy";
-"deploy.failed.body" = "Most likely a config file has a mistake in it. Until it's fixed, Luma keeps using the dictionaries from the last successful deploy. Once it is, choose Redeploy in the input menu.";
-"menu.deploy_failed" = "Deploy Failed · Open Config Folder";
-"prefs.redeploy.failed" = "The last deploy failed; check your config files";
+"deploy.failed.title" = "The dictionaries failed to load";
+"deploy.failed.body" = "Most likely a config file has a mistake in it. Until it's fixed, Luma keeps using the dictionaries it had. Once it is, choose Reload Dictionaries in the input menu.";
+"menu.deploy_failed" = "Dictionaries Failed to Load · Open Config Folder";
+"prefs.redeploy.failed" = "The last reload failed; check your config files";
 "prefs.section.candidates" = "Candidates & Punctuation";
 "prefs.page_size" = "Candidates per page";
-"prefs.page_size.desc" = "AI suggestions take the digits left over (8, 9 and 0 with 7 per page). Changing it redeploys automatically.";
+"prefs.page_size.desc" = "AI suggestions take the digits left over (8, 9 and 0 with 7 per page). Changing it reloads the dictionaries.";
 "prefs.chinese_punct" = "Chinese punctuation";
 "prefs.chinese_punct.desc" = "When off, Chinese mode types English punctuation too.";
 "prefs.section.mode" = "Chinese / English";
@@ -158,11 +153,67 @@
 "tips.section.marks" = "Marks on candidates";
 "tips.mark.lead" = "The word under the lens is magnified a little: it's the one Space takes";
 "tips.mark.ai" = "A reading suggested by AI";
-"tips.mark.typo" = "A typo correction; with the pinyin line on, the corrected syllables take the accent colour";
+"tips.mark.typo" = "A typo correction; with pinyin shown, the corrected syllables take this colour too";
 "tips.section.learning" = "What it remembers";
 "tips.learning" = "Which word you usually pick for a reading, which word tends to follow which, and the AI suggestions you picked are kept on your Mac and come first next time. Clear them under Input and AI Assist.";
 "updater.btn.retry" = "Retry";
 "updater.step.download" = "Downloading… %d%%";
 "updater.step.verify" = "Verifying the signature…";
-"updater.step.build" = "Building dictionaries…";
+"updater.step.build" = "Preparing dictionaries…";
 "updater.step.install" = "Installing…";
+
+/* 0.10: text size, live preview, the cat while AI thinks, asking before downloading or clearing */
+"cat.off" = "Never";
+"cat.thinking" = "While AI Thinks";
+"cat.always" = "Always";
+"grammar.offer.title" = "Download the grammar model?";
+"grammar.offer.body" = "It makes long sentences more accurate, with fewer slips like 把 for 吧 or 在 for 再. About 390 MB, downloaded in the background on an unmetered network and used only on this Mac.\n\nTyping works fine without it, and you can turn it on later in Settings.";
+"grammar.offer.yes" = "Download";
+"grammar.offer.no" = "No Thanks";
+"size.small" = "Small";
+"size.regular" = "Standard";
+"size.large" = "Large";
+"size.huge" = "Extra Large";
+"prefs.text_size" = "Text size";
+"prefs.section.motion" = "Touches";
+"prefs.cat" = "Cat";
+"prefs.cat.desc" = "Peeks up from the bottom-right corner.";
+"prefs.glow.off.desc" = "Plain, quiet glass.";
+"prefs.glow.soft.desc" = "Sunlight on light pages, moonlight on dark ones.";
+"prefs.glow.flow.desc" = "An aurora drifting through the glass, clearest on dark pages.";
+"confirm.grammar.title" = "Turn off and delete the grammar model?";
+"confirm.grammar.yes" = "Turn Off and Delete";
+"confirm.cancel" = "Cancel";
+"confirm.grammar.body" = "This deletes a file of about 390 MB. Turning it on again means downloading it again.";
+"confirm.habits.title" = "Clear the %d word habits Luma has learned?";
+"confirm.clear" = "Clear";
+"confirm.clear.body" = "This can't be undone.";
+"confirm.ai_memory.title" = "Clear the %d AI picks Luma remembers?";
+"glass.liquid" = "Liquid";
+"glass.frosted" = "Frosted";
+"prefs.glass" = "Glass";
+"prefs.glass.liquid.desc" = "Clear, bending what is behind it at the edge.";
+"prefs.glass.frosted.desc" = "Smooths away everything behind it, for the clearest words.";
+
+"prefs.style" = "Style";
+"style.bar" = "Candidate bar";
+"style.inline" = "In the line";
+"prefs.style.bar.desc" = "Candidates in a bar below the caret.";
+"prefs.style.inline.desc" = "No bar. The word stands in your line in red, and Space turns it black; pause, and the other readings appear beside it.";
+"prefs.ink" = "Ink";
+"ink.red" = "Red";
+"ink.blue" = "Blue";
+"prefs.bar_apps" = "Always use the bar in these apps";
+"prefs.bar_apps.desc" = "For every word, Luma asks the field where the text is, and uses the bar where it can't say. Add an app here only if the text looks wrong there.";
+"inline.in_app" = "In %@";
+"inline.choice.auto" = "Decide automatically";
+"inline.choice.inline" = "Use the line if possible";
+"inline.choice.bar" = "Always use the bar";
+"inline.status.inline" = "In the line: every position checks out";
+"inline.status.bar" = "Bar: %@";
+"inline.status.launcher" = "Bar: it searches as you type, so the letters stay in the line";
+"inline.why.not_shown" = "it doesn't show text being composed";
+"inline.why.silent" = "it doesn't say where the text is";
+"inline.why.stuck" = "it can't tell where each character is";
+"inline.why.nonsense" = "the positions it gives don't add up";
+"inline.why.elsewhere" = "its text field is out of sight";
