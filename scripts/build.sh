@@ -17,7 +17,7 @@ for arch in ${=ARCHS:-arm64 x86_64}; do
     -import-objc-header Support/Bridging.h -I $RIME/include \
     -L $RIME/lib -lrime -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
     -framework Cocoa -framework InputMethodKit -framework SwiftUI -framework Carbon \
-    -module-cache-path build/cache Sources/*.swift -o build/LumaIME-$arch
+    -module-cache-path build/cache Sources/**/*.swift -o build/LumaIME-$arch
   slices+=(build/LumaIME-$arch)
 done
 lipo -create $slices -output $C/MacOS/LumaIME

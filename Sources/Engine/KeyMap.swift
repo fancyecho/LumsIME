@@ -10,6 +10,14 @@ enum RimeMask {
     static let release: Int32 = 1 << 30
 }
 
+/// The keysyms (X11's) of the keys that don't type anything, and of the space bar.
+enum Key {
+    static let space: Int32 = 0x20, minus: Int32 = 0x2d, equal: Int32 = 0x3d
+    static let backspace: Int32 = 0xff08, tab: Int32 = 0xff09, enter: Int32 = 0xff0d, escape: Int32 = 0xff1b, delete: Int32 = 0xffff
+    static let home: Int32 = 0xff50, left: Int32 = 0xff51, up: Int32 = 0xff52, right: Int32 = 0xff53, down: Int32 = 0xff54
+    static let pageUp: Int32 = 0xff55, pageDown: Int32 = 0xff56, end: Int32 = 0xff57, keypadEnter: Int32 = 0xff8d
+}
+
 /// Translates macOS key events into X11 keysyms understood by librime.
 enum KeyMap {
     static func mask(_ flags: NSEvent.ModifierFlags) -> Int32 {
@@ -64,6 +72,17 @@ enum KeyMap {
         !characters.isEmpty && characters.unicodeScalars.allSatisfy {
             $0.value >= 0x20 && $0.value != 0x7f && !isFunctionKey($0)
         }
+    }
+
+    /// The character a printable keysym types.
+    static func character(_ sym: Int32) -> String? {
+        (0x21...0x7e).contains(sym) ? String(UnicodeScalar(UInt8(sym))) : nil
+    }
+
+    /// A mark that can't be part of an input: it writes the word before it. (Not `'` and `` ` ``, which
+    /// belong to pinyin, nor `-` `=` `[` `]`, which choose.)
+    static func endsWord(_ sym: Int32) -> Bool {
+        character(sym).map { ",.?!;:\\\"/<>(){}@#$%^&*~|_+".contains($0) } ?? false
     }
 
     /// Keysym and flag for a modifier key reported via `flagsChanged`.

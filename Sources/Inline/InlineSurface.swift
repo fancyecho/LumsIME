@@ -184,6 +184,18 @@ final class InlineSurface {
         }
     }
 
+    /// A sign at the caret, unless something is being composed elsewhere.
+    func sign(_ sign: InlineNotes, for owner: AnyObject) -> Bool {
+        guard !ink.isVisible, !side.isVisible || shown?.kind == .sign else { return false }
+        self.owner = owner
+        notes(sign, rise: true, for: owner)
+        return true
+    }
+
+    func unsign(for owner: AnyObject) {
+        if shown?.kind == .sign { notes(nil, for: owner) }
+    }
+
     /// As if the pointer were on `entry`, for a check to photograph.
     func point(at entry: InlineNotes.Entry?) { side.board.point?(entry) }
 
@@ -196,6 +208,9 @@ final class InlineSurface {
         }
         CATransaction.commit()
     }
+
+    /// As if `entry` had been clicked.
+    func pick(_ entry: InlineNotes.Entry) { side.board.pick?(entry) }
 
     /// The windows, for tests to photograph.
     var windows: [NSWindow] { [side, ink, wet].filter(\.isVisible) }
@@ -246,7 +261,7 @@ final class InlineWindow: NSPanel {
 }
 
 final class InlineBoard: NSView {
-    /// What can be clicked, and which entry (or, below zero, which way to turn the page) it is.
+    /// What can be clicked, and what it stands for.
     var zones: [(rect: NSRect, entry: InlineNotes.Entry)] = []
     var pick: ((InlineNotes.Entry) -> Void)?
     /// The pointer has come to an entry, or left them all.
@@ -271,6 +286,19 @@ final class InlineBoard: NSView {
 
     override func mouseMoved(with event: NSEvent) { follow(event) }
     override func mouseExited(with event: NSEvent) { follow(nil) }
+
+    private var rolled = 0.0, rolledAt = 0.0
+
+    /// Scrolled over, the others go by, a few at each push.
+    override func scrollWheel(with event: NSEvent) {
+        let now = CACurrentMediaTime()
+        guard event.momentumPhase.isEmpty, now - rolledAt > 0.22 else { return }
+        if event.phase == .began { rolled = 0 }
+        rolled += event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 16
+        guard abs(rolled) > 14 else { return }
+        pick?(.look(rolled < 0 ? 1 : -1))
+        (rolled, rolledAt) = (0, now)
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { zones.contains { $0.rect.contains(point) } ? self : nil }

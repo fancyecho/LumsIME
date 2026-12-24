@@ -316,19 +316,19 @@ final class CandidatePanel {
         guard LumaSettings.landingLight || mood != nil else { return }
         let frame = window.frame
         let from = CGRect(x: frame.minX + cell.minX, y: frame.maxY - cell.maxY, width: cell.width, height: cell.height)
-        let estimate = plausible(lastCaret)
+        let estimate = lastCaret.isOnScreen
             ? NSRect(x: lastCaret.minX + CGFloat(text.count) * max(12, lastCaret.height * 0.82), y: lastCaret.minY,
                      width: 1, height: lastCaret.height)
             : nil
         var target = caret
-        if !plausible(target) || abs(target.minX - lastCaret.minX) < 0.5 {
+        if !target.isOnScreen || abs(target.minX - lastCaret.minX) < 0.5 {
             guard let estimate else { return }
             target = estimate
         } else if let estimate, abs(target.midY - lastCaret.midY) < max(4, target.height / 2),
                   target.minX - lastCaret.minX < (estimate.minX - lastCaret.minX) * 0.7 {
             target = estimate
         }
-        let sameLine = plausible(lastCaret) && abs(lastCaret.midY - target.midY) < max(4, target.height / 2)
+        let sameLine = lastCaret.isOnScreen && abs(lastCaret.midY - target.midY) < max(4, target.height / 2)
             && target.minX > lastCaret.minX
         let isDark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let color: Color = {
@@ -343,7 +343,7 @@ final class CandidatePanel {
         }()
         let id = lander.fly(from: from, to: CGPoint(x: target.minX, y: target.midY), caretHeight: min(max(target.height, 14), 40),
                             textStart: sameLine ? lastCaret.minX : nil, color: color, mood: mood, flies: LumaSettings.landingLight)
-        flown = (id, ObjectIdentifier(owner), plausible(lastCaret) ? lastCaret : nil, plausible(caret) ? caret.minX : nil, CACurrentMediaTime())
+        flown = (id, ObjectIdentifier(owner), lastCaret.isOnScreen ? lastCaret : nil, caret.isOnScreen ? caret.minX : nil, CACurrentMediaTime())
         LumaSettings.debugLog("land: \(text.count) chars from x \(Int(lastCaret.minX)), caret said x \(Int(caret.minX)) y \(Int(caret.midY))"
                               + ", estimate x \(estimate.map { Int($0.minX) } ?? -1) → heading x \(Int(target.minX))")
     }
@@ -355,7 +355,7 @@ final class CandidatePanel {
         let elapsed = CACurrentMediaTime() - f.at
         guard elapsed < 0.5 else { return }
         let now = caret()
-        guard plausible(now) else { return }
+        guard now.isOnScreen else { return }
         if let start = f.start {
             guard abs(now.midY - start.midY) < max(4, start.height / 2), now.minX > start.minX + 0.5 else { return }
         }
@@ -371,7 +371,7 @@ final class CandidatePanel {
         glideWork?.cancel()
         returnWork?.cancel()
         let continuing = wanted && self.owner === owner
-        let caret = !plausible(caret) && continuing && plausible(lastCaret) ? lastCaret : caret
+        let caret = !caret.isOnScreen && continuing && lastCaret.isOnScreen ? lastCaret : caret
         if !continuing { anchor = nil }
         self.owner = owner
         wanted = true
@@ -454,30 +454,8 @@ final class CandidatePanel {
         dismiss()
     }
 
-    /// The mode (中 or A) last shown on screen, by the switch or by focusing a field.
-    private var shownChinese: Bool?
-    private var focusWork: DispatchWorkItem?
-
-    /// A text field came into focus in `chinese` mode. When that's not the mode last on screen,
-    /// the switch shows at its caret, once the app has put the caret there.
-    func focused(chinese: Bool, for owner: AnyObject, caret: @escaping () -> NSRect) {
-        focusWork?.cancel()
-        guard let shown = shownChinese else { return shownChinese = chinese }
-        guard shown != chinese else { return }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, !(self.wanted && self.owner !== owner) else { return }
-            let rect = caret()
-            // No caret to show it at (a field that won't say where it is): not at the mouse.
-            guard self.plausible(rect) else { return }
-            self.toast(chinese: chinese, near: rect)
-        }
-        focusWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
-    }
-
     /// Briefly shows the 中 / A switch at the caret, the lens gliding over to the new mode.
     func toast(chinese: Bool, near caret: NSRect) {
-        shownChinese = chinese
         if model.mode == .candidates && model.visible { return }
         hideWork?.cancel()
         toastWork?.cancel()
@@ -530,7 +508,7 @@ final class CandidatePanel {
         }
         place(near: caret)
         LumaSettings.debugLog("panel: at caret \(caret.integral) → window \(window.frame.origin), display \(target?.frame ?? .zero)"
-                              + "\(plausible(caret) ? "" : " (caret unusable: by the mouse)"), up \(window.isVisible), seen \(window.occlusionState.contains(.visible))")
+                              + "\(caret.isOnScreen ? "" : " (caret unusable: by the mouse)"), up \(window.isVisible), seen \(window.occlusionState.contains(.visible))")
         if LumaSettings.debugging { checkDrawn(after: 0.35) }
         guard !model.visible || !window.isVisible else { return }
         let fresh = !window.isVisible
@@ -787,12 +765,8 @@ final class CandidatePanel {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.exitTime + 0.3, execute: work)
     }
 
-    private func plausible(_ caret: NSRect) -> Bool {
-        caret.origin != .zero && NSScreen.screens.contains { $0.frame.insetBy(dx: -2, dy: -2).contains(caret.origin) }
-    }
-
     private func caretOrMouse(_ caret: NSRect) -> NSRect {
-        guard !plausible(caret) else { return caret }
+        guard !caret.isOnScreen else { return caret }
         let mouse = NSEvent.mouseLocation
         return NSRect(x: mouse.x, y: mouse.y - 18, width: 0, height: 18)
     }

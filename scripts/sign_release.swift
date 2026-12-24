@@ -1,5 +1,5 @@
 // Ed25519 signatures for release archives. The app's Updater checks `LumaIME.zip.sig` against the
-// public key in Sources/Updater.swift (`releasePublicKey`) before it installs anything.
+// public key in Sources/App/Updater.swift (`releasePublicKey`) before it installs anything.
 //
 //   swift scripts/sign_release.swift keygen <keyfile>
 //       Makes a key pair: writes the private key to <keyfile> (owner-only) and prints the public

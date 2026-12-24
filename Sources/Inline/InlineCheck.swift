@@ -31,6 +31,7 @@ final class InlineCheck {
         guard PageLayers.works else { return print("this macOS doesn't have the layers 描红 needs: nothing to check") }
         if only == "moves" { return moves() }
         if only == "random" { return random() }
+        if only == "keys" { Task { await keys() }; return }
         let wanted = only?.split(separator: ",").map(String.init)
         next(cases.filter { one in wanted?.contains { one.name.contains($0) } ?? true })
     }
@@ -49,10 +50,10 @@ final class InlineCheck {
                 after(0.05) { [self] in
                     field.photograph("\(folder)/\(one.name)-1.png")
                     after(1.0) { [self] in
-                        let face = engine.face, shown = field.marked, inked = InlineSurface.shared.inked, noted = InlineSurface.shared.noted && (one.beside == nil || one.beside == InlineSurface.shared.beside)
+                        let face = engine.style, shown = field.marked, inked = InlineSurface.shared.inked, noted = InlineSurface.shared.noted && (one.beside == nil || one.beside == InlineSurface.shared.beside)
                         field.photograph("\(folder)/\(one.name)-2.png")
                         if one.name == "chat-short" {
-                            InlineSurface.shared.point(at: .word(1))
+                            InlineSurface.shared.point(at: .word("越广"))
                             field.photograph("\(folder)/\(one.name)-pointed.png")
                             InlineSurface.shared.point(at: nil)
                         }
@@ -135,7 +136,7 @@ final class InlineCheck {
         var seed = LumaSettings.argument("--seed").flatMap(UInt64.init) ?? 20261224, wrong: [String] = [], keys = 0, spaces = 0, last: [String] = []
         func roll(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(n)) }
         let words = ["yueguang", "women", "yg", "zhnazai", "nihao", "jintiantianqizhenhao", "xian", "hen", "lv", "a", "wxhn", "hello"]
-        let codes: [String: UInt16] = [" ": 49, "\u{8}": 51, "\u{1b}": 53, "\u{f702}": 123, "\u{f703}": 124, "\r": 36]
+        let codes: [String: UInt16] = [" ": 49, "\u{8}": 51, "\u{1b}": 53, "\u{f702}": 123, "\u{f703}": 124, "\u{f701}": 125, "\u{f700}": 126, "\t": 48, "\u{f729}": 115, "\r": 36]
         func send(_ key: String) {
             keys += 1
             last = (last + [key]).suffix(14)
@@ -143,7 +144,7 @@ final class InlineCheck {
                                                charactersIgnoringModifiers: key, isARepeat: false, keyCode: codes[key] ?? 0xffff) else { return }
             _ = engine.handle(event)
             if field.shownMarked != field.marked { wrong.append("page shows [\(field.shownMarked)], Luma put [\(field.marked)] after \(last)") }
-            if engine.face == .bar, !field.marked.isEmpty { wrong.append("fell back to the bar after \(last)") }
+            if engine.style == .bar, !field.marked.isEmpty { wrong.append("fell back to the bar after \(last)") }
         }
         func step(_ left: Int) {
             guard left > 0, wrong.count < 5 else {
@@ -170,12 +171,132 @@ final class InlineCheck {
                     step(left - 1)
                 }
             } else {
-                send([" ", "2", "3", "\u{8}", "\u{8}", "\u{1b}", "\u{f703}", "\u{f702}", "=", "-", ",", "\r"][roll(12)])
+                send([" ", "2", "3", "\u{8}", "\u{8}", "\u{1b}", "\u{f703}", "\u{f702}", "=", "-", ",", "\r", "\u{f701}", "\u{f701}", "\u{f700}", "\u{f703}", "\u{f703}", "\u{f729}", "\t"][roll(19)])
                 after(Double(roll(60)) / 1000) { step(left - 1) }
             }
         }
         field.ready { step(150) }
     }
+
+    /// The keys, one after another, as in the guide: what stands in the line, what beside it and under which
+    /// number, and what's written. With the stand-in model (tests/model) its readings too.
+    private func keys() async {
+        let field = TextViewField(before: "", after: "", size: 16, lines: nil, multiple: 0, paper: 0xFFFFFF, ink: 0x1D1D1F, align: .natural, width: 620), engine = InputEngine()
+        engine.sink = field
+        await withCheckedContinuation { done in field.ready { done.resume() } }
+        var wrong: [String] = [], checked = 0, trail = ""
+        let codes: [String: UInt16] = ["space": 49, "bksp": 51, "esc": 53, "left": 123, "right": 124, "down": 125, "up": 126, "tab": 48, "home": 115, "return": 36]
+        let typed: [String: String] = ["space": " ", "bksp": "\u{8}", "esc": "\u{1b}", "left": "\u{f702}", "right": "\u{f703}", "down": "\u{f701}", "up": "\u{f700}", "tab": "\t",
+                                       "home": "\u{f729}", "return": "\r"]
+        func wait(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+        /// `keys`: names of keys, or letters to type; `rest`: until the others have come up.
+        func send(_ keys: String) async {
+            trail += " " + keys
+            for token in keys.split(separator: " ").map(String.init) {
+                if token == "rest" {
+                    for _ in 0..<60 where !InlineSurface.shared.noted { await wait(0.04) }
+                    await wait(0.35)
+                    continue
+                }
+                for key in codes[token] == nil ? token.map(String.init) : [token] {
+                    let text = typed[key] ?? key
+                    if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
+                                                    characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: codes[key] ?? 0xffff), !engine.handle(event) { trail += "(passed on)" }
+                    await wait(0.03)
+                }
+            }
+            await wait(0.06)
+        }
+        func row() -> [String] { engine.choices.map { c in c.sight.map { c.label(of: $0) + $0.text } } ?? [] }
+        func words() -> [String] { engine.choices?.sight.map(\.text) ?? [] }
+        func expect(_ right: Bool, _ what: String) {
+            checked += 1
+            if !right { wrong.append("\(what): line [\(field.marked)] beside \(row()) written [\(field.inserted)] after\(trail)") }
+        }
+        /// Begins again in an empty field, with these keys; the word and what's beside it then.
+        func start(_ keys: String) async -> (word: String, few: [String], row: [String]) {
+            await send("esc")
+            field.empty()
+            trail = ""
+            await send(keys)
+            return (field.marked, words(), row())
+        }
+
+        // (Words that take in the whole input, so that picking one writes it.)
+        let one = await start("shishi rest")
+        expect(one.row.count > 2 && one.row.enumerated().allSatisfy { $1.hasPrefix("\($0 + 2)") }, "numbered from 2, none left out")
+        await send("down")
+        let next = words()
+        expect(field.marked == one.word && row().first?.hasPrefix("2") == true && !next.isEmpty && Set(next).isDisjoint(with: one.few + [one.word]), "↓ shows the next few, none skipped or brought again, and leaves the word")
+        await send("up")
+        expect(field.marked == one.word && row() == one.row, "↑ goes back to them")
+        await send("right right")
+        expect(field.marked == one.few[1] && row() == one.row, "→ tries the next in the line, and nothing beside it changes")
+        photograph("keys-tried", field)
+        await send("left")
+        expect(field.marked == one.few[0], "← goes back by one")
+        await send("up")
+        expect(field.marked == one.word && row() == one.row, "↑ at the top gives the word back")
+        await send("9 8 0")
+        expect(field.marked == one.word && field.inserted.isEmpty, "a number that isn't there writes nothing")
+        await send("down 3")
+        expect(field.inserted == next[1], "a number writes what stands by it")
+
+        let two = await start("shishi down")
+        expect(!two.few.isEmpty && field.marked == two.word, "↓ brings them at once, from the first")
+        await send("right ,")
+        expect(field.inserted == two.few[0] + "，", "a mark writes the word that stands, and itself")
+        _ = await start("shishi rest left")
+        expect(field.marked.contains("shi") && row().first?.hasPrefix("1") == true, "← from the first goes into the letters, and the first is beside them")
+        photograph("keys-letters", field)
+        await send("esc")
+        expect(field.marked.isEmpty && !InlineSurface.shared.isUp && field.inserted.isEmpty, "esc leaves nothing")
+        let three = await start("shishi rest right right home")
+        expect(field.marked != three.few[1] && three.few == words() && engine.choices?.tried == nil, "Home gives the word back")
+        await send("space")
+        expect(field.inserted == three.word, "space writes the word")
+        _ = await start("shishi rest right return")
+        expect(field.inserted == "shishi", "return writes the letters")
+        let four = await start("shishi rest")
+        InlineSurface.shared.pick(.word(four.few[1]))
+        await wait(0.1)
+        expect(field.inserted == four.few[1], "a click writes what's under it")
+        let five = await start("shishi rest")
+        _ = await start("shishi3")
+        expect(field.inserted == five.few[1], "a number before they're in sight goes by their order")
+        _ = await start("v1 rest")
+        expect(field.marked != "v" && field.inserted.isEmpty, "in v1 the figure is part of the input")
+        let six = await start("yueguang rest right right right")
+        expect(!six.word.isEmpty && engine.choices.map { field.marked.hasPrefix($0.word.text) } == true, "a word for the beginning leaves the other letters after it")
+
+        if AISettings.config != nil {
+            _ = await start("shijian rest")
+            await wait(0.3)
+            photograph("keys-model", field)
+            let shown = engine.choices?.sight ?? [], at = shown.firstIndex { $0.isModels || engine.choices?.seconded($0) == true }
+            expect(at != nil && row() == shown.indices.map { "\($0 + 2)\(shown[$0].text)" }, "the model's has the number that comes next")
+            await send("tab")
+            expect(field.inserted == "实践", "Tab writes the model's")
+            func reachModels() async {
+                _ = await start("yueguang rest")
+                await wait(0.3)
+                for _ in 0..<6 where engine.choices?.word.isModels == false { await send("right") }
+            }
+            await reachModels()
+            expect(field.marked == "阅光" && engine.choices?.row == 0 && engine.choices?.sight.last?.isModels == true, "a reading of its own goes last, and → reaches it")
+            await send(",")
+            expect(field.inserted == "阅光，", "a mark after the model's word writes that word")
+            await reachModels()
+            engine.commitPending()
+            expect(field.inserted == "阅光", "leaving the field writes the word that stands")
+        } else {
+            rows.append("     keys                   (without the model's: LUMA_AI_BASE_URL isn't set)")
+        }
+        print((rows + (wrong.isEmpty ? ["ok   keys                   \(checked) things the guide says"] : wrong.map { "BAD  keys  " + $0 })).joined(separator: "\n"))
+        exit(wrong.isEmpty ? 0 : 1)
+    }
+
+    private func photograph(_ name: String, _ field: CheckField) { field.photograph("\(folder)/\(name).png") }
 
     // MARK: The fields
 
@@ -297,6 +418,12 @@ class CheckField: TextSink {
     }
 
     func close() { window.orderOut(nil) }
+
+    /// As it was before anything was written.
+    func empty() {
+        (client as? NSTextView)?.string = ""
+        inserted = ""
+    }
 
     /// What the page itself says is being composed.
     var shownMarked: String {

@@ -5,7 +5,7 @@ patch:
   engine/filters/@after 0: lua_filter@*luma_fix
 
   # Grammar model: 万象语法模型 (wanxiang-lts-zh-hans.gram, CC BY 4.0, amzxyz/rime-wanxiang-data).
-  # At 390 MB it isn't bundled: the app downloads it into the user folder (Sources/GrammarModel.swift).
+  # At 390 MB it isn't bundled: the app downloads it into the user folder (Sources/Engine/GrammarModel.swift).
   # Until it's there, octagram finds no file and the sentence maker works as it did without it.
   # Settings tuned with scripts/eval_daily.sh on the dev half of tests/daily.
   grammar:

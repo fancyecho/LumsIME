@@ -14,12 +14,11 @@ final class InlineComposer {
 
     private weak var sink: TextSink?
     private var reader = InlineReader()
-    private var text = "", line = InlineLine(), page = RimeState()
+    private var text = "", line = InlineLine()
+    /// What there is to choose from, nil when there's nothing. Its rows are laid out as they're drawn.
+    private(set) var choices: InlineChoices?
+    private var stand = InlineNotes.Stand()
     private var pick: ((InlineNotes.Entry) -> Void)?
-    /// Where the model's readings begin among the candidates, and whether it has been or will be asked.
-    private var lane = Int.max, awaits = false
-    /// Which few of the candidates stand beside the word, and how many such screens there are.
-    private var screen = 0, screens = 1
     /// Where the caret was before the word began, and the window it was in.
     private var start: NSRect?, window: PageWindow?
     private var geometry: InlineGeometry?, em: CGFloat?
@@ -48,7 +47,8 @@ final class InlineComposer {
     private var follow: Timer?, looks = 0
     /// The page has moved from under the word, when it was last seen to: its colour is off.
     private var moved = false, movedAt = 0.0
-    private var settled = false
+    /// The hand rests or is choosing: the other readings stand beside the word.
+    private(set) var settled = false
     private var lastKey = 0.0, gaps: [Double] = [0.15, 0.15, 0.15]
     private var monitor: Any?
 
@@ -56,9 +56,7 @@ final class InlineComposer {
     /// few later. Until then the colour goes by what's known already.
     static let patience: [Double] = [0.016, 0.04, 0.09, 0.19]
 
-    /// `same`: nothing was typed; there's news of the candidates (the model's), which mustn't pass for the
-    /// hand having rested.
-    enum Cause { case type, delete, choose, same }
+    enum Cause { case type, delete, choose }
 
     /// A word is about to begin. `caret` is where, asked before anything is put in the line; nil when
     /// something has just been written, and the field can't have caught up.
@@ -67,7 +65,7 @@ final class InlineComposer {
         self.sink = sink
         self.app = app ?? ""
         reader.reset()
-        (text, line) = ("", InlineLine())
+        (text, line, choices, stand) = ("", InlineLine(), nil, .init())
         (geometry, em, proven, settled, moved, size) = (nil, nil, false, false, false, nil)
         (full, first, slides, claim) = (false, nil, false, nil)
         start = caret.flatMap { $0.height > 0 && $0.origin != .zero ? $0 : nil }
@@ -75,17 +73,12 @@ final class InlineComposer {
     }
 
     /// Shows the state of the input: the word in the line, now; the rest once the hand rests.
-    func show(_ st: RimeState, page: RimeState, lead: String?, whole: Bool = false, lane: Int = .max, awaits: Bool = false, cause: Cause, pick: @escaping (InlineNotes.Entry) -> Void) {
-        guard let sink else { return }
-        // Another page is seen from its beginning, or gone back to, from its end.
-        if page.input != self.page.input { screen = 0 } else if page.pageNo != self.page.pageNo { screen = page.pageNo > self.page.pageNo ? 0 : .max }
-        (self.pick, self.page, self.lane, self.awaits) = (pick, page, lane, awaits)
+    func show(_ st: RimeState, _ choices: InlineChoices?, cause: Cause, pick: @escaping (InlineNotes.Entry) -> Void) {
+        guard sink != nil else { return }
+        (self.pick, self.choices) = (pick, choices)
+        if choices?.rows.isEmpty != false { stand = .init() }  // (about something else)
         let now = CACurrentMediaTime(), gap = now - lastKey, wasSettled = settled
         switch cause {
-        case .same:
-            // What's new shows with the rest, or beside it if that's up already.
-            if settled { draw() }
-            return
         case .choose:
             settled = true
         case .type, .delete:
@@ -94,54 +87,52 @@ final class InlineComposer {
             // A slow hand: the other readings stay, and follow.
             settled = wasSettled && cause == .type && gap > 0.34 && InlineSurface.shared.isUp
         }
-        line = reader.read(st, lead: lead, whole: whole, settled: settled)
-        text = line.text
-        undrawn = true
-        mark()
+        read(st, holds: true)
         if !settled { InlineSurface.shared.notes(nil, for: self) }
-        foresee()
-        again(0)
+        put()
         releasing?.cancel()
         if line.held {
             // The next letter should have come by now: this is the whole syllable, so show what Space writes.
             let release = DispatchWorkItem { [weak self] in
-                guard let self else { return }
-                self.line = self.reader.read(st, lead: lead, whole: whole, settled: false, holds: false)
-                self.text = self.line.text
-                self.undrawn = true
-                self.mark()
-                self.foresee()
-                self.again(0)
+                self?.read(st, holds: false)
+                self?.put()
             }
             releasing = release
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.hold(gaps), execute: release)
         }
         resting?.cancel()
         guard !settled else { return }
-        let rest = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.settled = true
-            self.restated?()
-        }
+        let rest = DispatchWorkItem { [weak self] in self?.settle() }
         resting = rest
         DispatchQueue.main.asyncAfter(deadline: .now() + (cause == .delete ? 0.11 : Self.pause(gaps)), execute: rest)
     }
 
-    /// Shows the next few of the candidates (or the ones before), if there are more on this page. Asked for
-    /// before the hand has rested, they come at once, from the first.
-    func turn(_ way: Int) -> Bool {
-        guard sink != nil, geometry != nil, page.candidates.count > 1 else { return false }
-        guard settled else {
-            guard way > 0 else { return false }
-            resting?.cancel()
-            settled = true
-            restated?()
-            return true
-        }
-        guard (0..<screens).contains(screen + way) else { return false }
-        screen += way
-        draw()
-        return true
+    /// There's something new to choose from, or a different part of it to show; the word is the same.
+    func show(_ choices: InlineChoices) {
+        self.choices = choices
+        if settled { draw() }
+    }
+
+    /// The hand rests, or can't wait: the others come up beside the word.
+    func settle() {
+        guard !settled else { return }
+        resting?.cancel()
+        settled = true
+        restated?()
+    }
+
+    private func read(_ st: RimeState, holds: Bool) {
+        let word = choices?.word
+        line = reader.read(st, lead: word?.text, whole: word?.isModels == true, settled: settled, holds: holds)
+        text = line.text
+        undrawn = true
+    }
+
+    /// Puts the line into the field, colours it where it must be, and asks where it is.
+    private func put() {
+        mark()
+        foresee()
+        again(0)
     }
 
     /// The hand rests when it waits clearly longer than it does between syllables.
@@ -306,17 +297,13 @@ final class InlineComposer {
         surface.tint(tints, hue: hue, for: self)
 
         let size = typeSize(geometry), end = standing(geometry.end, size, as: geometry.runs.map(\.rect.height).min() ?? 0), room = (window?.frame ?? .infinite).intersection(screen(geometry.end))
-        if settled {
-            let more = (back: page.pageNo > 0, on: !page.isLastPage)
-            let list = page.candidates.enumerated().map { InlineNotes.Reading(text: $1.text, label: $1.label, other: $1.ai, seconded: $1.seconded, lane: $0 >= lane) }
+        if settled, choices != nil {
             let lineStart = geometry.rects(begins..<text.utf16.count, in: text).last?.minX ?? geometry.end.minX
             LumaSettings.trace("notes: end \(end), line \(geometry.end), size \(size), em \(geometry.em)")
             let place = InlineNotes.Place(end: end, lineStart: lineStart, size: size, follows: after == .writing || after == .tail || full, alone: [.nothing, .tail, .unknown].contains(after),
                                           next: after == .writing || after == .newLine ? sink.nextLine() : nil, room: room,
                                           edge: window.flatMap { InlineMargins.shared.edge(app: app, window: $0.frame, x: end.maxX, em: geometry.em) })
-            let notes = InlineNotes.readings(list, chosen: page.highlighted, screen: screen, more: more, awaits: awaits, at: place, pick: { [weak self] in self?.pick?($0) })
-            (screen, screens) = (notes?.screen ?? 0, notes?.screens ?? 1)
-            surface.notes(notes, rise: true, for: self)
+            surface.notes(.readings(&choices!, &stand, at: place, pick: { [weak self] in self?.pick?($0) }), rise: true, for: self)
         } else if !line.letters.isEmpty, after.clear, !full, geometry.end.maxX + size * 3 < room.maxX {
             surface.notes(.letters(line.letters, beside: end, size: size), for: self)
         } else {
@@ -394,6 +381,7 @@ final class InlineComposer {
         moved = true
         LumaSettings.trace("moved: known \(geometry.runs.map(\.rect)) \(geometry.source)")
         if geometry.source != .travelled { (start, first, claim) = (nil, nil, nil) }
+        stand = .init()
         InlineSurface.shared.clear(for: self)
     }
 
@@ -448,6 +436,26 @@ final class InlineComposer {
     }
 
     var works: Bool { proven }
+
+    // MARK: Signs
+
+    private var signing: DispatchWorkItem?
+
+    /// Writes something at the caret for a moment, in the page itself. Not where the caret can't be told,
+    /// or stands in a place no caret would.
+    func sign(_ text: String, ink: InlineNotes.Ink, at caret: NSRect, in sink: TextSink?, for seconds: Double = 0.9) -> Bool {
+        guard caret.isOnScreen, (8...160).contains(caret.height) else { return false }
+        let height = caret.height, told = sink?.fontSize() ?? 0, size = (height * 0.5...height).contains(told) ? told : height * 0.8
+        signing?.cancel()
+        guard InlineSurface.shared.sign(.sign(text, ink: ink, beside: caret, size: size), for: self) else { return false }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            InlineSurface.shared.unsign(for: self)
+        }
+        signing = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+        return true
+    }
 
     private func stop() {
         asking?.cancel()

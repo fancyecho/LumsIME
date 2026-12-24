@@ -2,12 +2,12 @@
 # Builds a universal app, zips it and signs it for a GitHub release
 #   → dist/LumaIME.zip and dist/LumaIME.zip.sig (upload both).
 # Signs with the key at $LUMA_SIGNING_KEY (default ~/.config/luma/release-signing.key), which
-# must match releasePublicKey in Sources/Updater.swift: the app installs no update without it.
+# must match releasePublicKey in Sources/App/Updater.swift: the app installs no update without it.
 set -euo pipefail
 cd "${0:A:h}/.."
 KEY=${LUMA_SIGNING_KEY:-$HOME/.config/luma/release-signing.key}
-PUBLIC=$(sed -n 's/.*releasePublicKey: String? = "\([^"]*\)".*/\1/p' Sources/Updater.swift)
-[[ -n $PUBLIC ]] || { echo "releasePublicKey not found in Sources/Updater.swift" >&2; exit 1; }
+PUBLIC=$(sed -n 's/.*releasePublicKey: String? = "\([^"]*\)".*/\1/p' Sources/App/Updater.swift)
+[[ -n $PUBLIC ]] || { echo "releasePublicKey not found in Sources/App/Updater.swift" >&2; exit 1; }
 [[ -f $KEY ]] || { echo "signing key not found at $KEY (set LUMA_SIGNING_KEY)" >&2; exit 1; }
 
 ./scripts/build.sh

@@ -31,9 +31,13 @@ struct RimeState: Equatable {
     var isLastPage = true
     var isAscii = false
     /// The keys that pick each position on the page (the schema's select keys, else digits).
-    var selectKeys = CandidateArrangement.digits
+    var selectKeys = RimeState.digits
+
+    static let digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
 
     var isComposing: Bool { !preedit.isEmpty }
+    /// The highlighted candidate's place among all of them, whatever page it's on.
+    var place: Int { pageNo * pageSize + highlighted }
 }
 
 /// librime reports deployment from its maintenance thread: "deploy" with "start", then "success"
@@ -171,10 +175,9 @@ final class Rime {
             guard lifecycle == .running, api.is_maintenance_mode() == 0 else { return 0 }
             let s = api.create_session()
             if s != 0 {
-                // Horizontal bar uses linear Left/Right selection; vertical card uses Up/Down.
-                let horizontal: Int32 = LumaSettings.layout == .horizontal ? 1 : 0
-                api.set_option(s, "_horizontal", horizontal)
-                api.set_option(s, "_linear", horizontal)
+                // ← and → move along the candidates, unless the engine says otherwise.
+                api.set_option(s, "_horizontal", 1)
+                api.set_option(s, "_linear", 1)
             }
             return s
         }
@@ -201,18 +204,45 @@ final class Rime {
         }
     }
 
-    func selectOnPage(_ s: RimeSessionId, _ index: Int) {
+    /// Candidates go by their place among all of them, whatever page is up.
+    func select(_ s: RimeSessionId, _ index: Int) {
         lock.withLock {
-            guard lifecycle == .running, s != 0, api.is_maintenance_mode() == 0 else { return }
-            _ = api.select_candidate_on_current_page(s, index)
+            guard lifecycle == .running, s != 0, index >= 0, api.is_maintenance_mode() == 0 else { return }
+            _ = api.select_candidate(s, index)
         }
     }
 
-    func highlightOnPage(_ s: RimeSessionId, _ index: Int) {
+    func highlight(_ s: RimeSessionId, _ index: Int) {
         lock.withLock {
-            guard lifecycle == .running, s != 0, api.is_maintenance_mode() == 0 else { return }
-            _ = api.highlight_candidate_on_current_page(s, index)
+            guard lifecycle == .running, s != 0, index >= 0, api.is_maintenance_mode() == 0 else { return }
+            _ = api.highlight_candidate(s, index)
         }
+    }
+
+    /// Up to `count` candidates from the `start`th on. (Asked for as they're needed: Rime makes them so.)
+    func candidates(_ s: RimeSessionId, from start: Int, count: Int) -> [RimeCandidateItem] {
+        lock.withLock {
+            guard lifecycle == .running, s != 0, start >= 0, count > 0, api.is_maintenance_mode() == 0 else { return [] }
+            var list = RimeCandidateListIterator()
+            guard api.candidate_list_from_index(s, &list, Int32(start)) != 0 else { return [] }
+            defer { api.candidate_list_end(&list) }
+            var out: [RimeCandidateItem] = []
+            while out.count < count, api.candidate_list_next(&list) != 0 { out.append(Self.item(list.candidate, label: "")) }
+            return out
+        }
+    }
+
+    private static func item(_ candidate: RimeCandidate, label: String) -> RimeCandidateItem {
+        var comment = candidate.comment.map { String(cString: $0) } ?? ""
+        let composed = comment.hasPrefix("\u{2}")
+        if composed { comment.removeFirst() }
+        var corrected: String?
+        if comment.hasPrefix("\u{1}") {
+            corrected = String(comment.dropFirst())
+            comment = ""
+        }
+        return RimeCandidateItem(text: candidate.text.map { String(cString: $0) } ?? "",
+                                 comment: comment, label: label, corrected: corrected, composed: composed)
     }
 
     func setOption(_ s: RimeSessionId, _ name: String, _ value: Bool) {
@@ -281,17 +311,7 @@ final class Rime {
                     } else {
                         label = String((i + 1) % 10)
                     }
-                    var comment = c.comment.map { String(cString: $0) } ?? ""
-                    let composed = comment.hasPrefix("\u{2}")
-                    if composed { comment.removeFirst() }
-                    var corrected: String?
-                    if comment.hasPrefix("\u{1}") {
-                        corrected = String(comment.dropFirst())
-                        comment = ""
-                    }
-                    st.candidates.append(RimeCandidateItem(
-                        text: c.text.map { String(cString: $0) } ?? "",
-                        comment: comment, label: label, corrected: corrected, composed: composed))
+                    st.candidates.append(Self.item(c, label: label))
                 }
             }
 
