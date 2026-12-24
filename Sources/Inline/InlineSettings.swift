@@ -41,3 +41,9 @@ extension LumaSettings {
         }
     }
 }
+
+extension LumaInk {
+    /// What the word is called while it's in this ink, and what's in the other one.
+    var word: String { self == .red ? L10n.t("ink.red.word", fallback: "红字") : L10n.t("ink.blue.word", fallback: "蓝字") }
+    var models: String { self == .red ? L10n.t("ink.blue.colour", fallback: "蓝色") : L10n.t("ink.red.colour", fallback: "红色") }
+}

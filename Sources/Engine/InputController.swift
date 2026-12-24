@@ -111,7 +111,9 @@ final class LumaInputController: IMKInputController {
             let item = menu.addItem(withTitle: style.title, action: action, keyEquivalent: "")
             item.state = style == LumaSettings.style ? .on : .off
         }
-        guard LumaSettings.style == .inline, let app = engine?.clientBundleID else { return menu.addItem(.separator()) }
+        guard LumaSettings.style == .inline else { return menu.addItem(.separator()) }
+        menu.addItem(withTitle: L10n.t("menu.guide", fallback: "描红怎么用…"), action: #selector(openGuide(_:)), keyEquivalent: "")
+        guard let app = engine?.clientBundleID else { return menu.addItem(.separator()) }
         let name = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app).map { FileManager.default.displayName(atPath: $0.path) } ?? app
         let here = NSMenu(), choice = InlineApps.shared.choice(app)
         if let line = InlineApps.shared.status(app) {
@@ -167,6 +169,10 @@ final class LumaInputController: IMKInputController {
 
     @objc func openConfigFolder(_ sender: Any?) {
         MainActor.assumeIsolated { DeployNotice.shared.openConfig() }
+    }
+
+    @objc func openGuide(_ sender: Any?) {
+        MainActor.assumeIsolated { PreferencesWindow.shared.show(tab: .tips) }
     }
 
     @objc func openPreferences(_ sender: Any?) {

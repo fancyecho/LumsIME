@@ -30,6 +30,8 @@ struct InlineChoices {
     private(set) var models: [String] = []
     /// It has been asked, or will be, and hasn't answered.
     private(set) var awaited = false
+    /// It has been asked at all, or its reading was known.
+    private var consulted = false
 
     /// Rime's candidates as far as they're known, in its order, and more of them.
     private var own: [Reading]
@@ -98,6 +100,7 @@ struct InlineChoices {
     mutating func hear(_ suggestions: [String], awaited: Bool) {
         models = suggestions.filter { $0 != lead.text }
         self.awaited = awaited
+        consulted = consulted || awaited || !suggestions.isEmpty
     }
 
     // MARK: Rows
@@ -181,6 +184,44 @@ struct InlineChoices {
     }
 
     // MARK: Keys
+
+    /// What a key does here.
+    enum Act: Equatable {
+        /// Show the next few, or those before; or change the word to the next, or the one before.
+        case look(Int), step(Int)
+        /// The word as it first stood, and what was beside it then.
+        case restart
+        /// Write the word; or this one.
+        case word, write(Reading)
+        /// Leave the word and go back among its letters.
+        case letters
+        /// Nothing: it means something here, but there's nothing for it to do.
+        case nothing
+    }
+
+    /// What the key `sym` does, or nil if it isn't one for choosing. `keys`: those that pick the first, the
+    /// second and so on. `pinyin`: the input is nothing else; in others (v1, cC1+2) figures and signs are part of it.
+    func act(_ sym: Int32, shift: Bool = false, keys: [String] = RimeState.digits, pinyin: Bool = true) -> Act? {
+        switch sym {
+        case Key.down, Key.pageDown: return .look(1)
+        case Key.up, Key.pageUp: return .look(-1)
+        case Key.equal where !shift && pinyin: return .look(1)
+        case Key.minus where !shift && pinyin: return .look(-1)
+        case Key.space where !shift: return .word
+        // Among the letters, these are the caret's.
+        case Key.right where !shift && !apart: return .step(1)
+        case Key.left where !shift && !apart: return tried == nil && row == 0 ? .letters : .step(-1)
+        case Key.home where !shift && !apart: return tried == nil && row == 0 ? nil : .restart
+        case Key.tab where !shift:
+            // The model's reading. While it's still being asked, or has none, nothing: what Tab does isn't to
+            // depend on whether the answer has come yet.
+            return models1st.map(Act.write) ?? (consulted ? .nothing : nil)
+        default:
+            // A number that none in sight has does nothing: it isn't to write what can't be seen.
+            guard pinyin, let key = KeyMap.character(sym), let at = keys.firstIndex(of: key) else { return nil }
+            return reading(at + 1).map(Act.write) ?? .nothing
+        }
+    }
 
     /// The reading with this number. Before the others have come into sight, by their order.
     func reading(_ number: Int) -> Reading? {

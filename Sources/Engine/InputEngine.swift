@@ -125,11 +125,21 @@ final class InputEngine {
         // Once the app has put the caret there. No caret to show it at: not at all.
         let work = DispatchWorkItem { [weak self] in
             guard let self, Self.composing == nil || Self.composing === self,
-                  let caret = self.sink?.caretRect(), caret.isOnScreen else { return }
+                  let caret = self.sink?.wordBegins(), caret.isOnScreen else { return }
             self.sign(chinese: !ascii, near: caret)
         }
         Self.focusing = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+    }
+
+    /// Says which mode it is now, at the caret; `after` something has been written, once the field has caught up.
+    private func signMode(after delay: Double) {
+        guard let ascii = lastAscii else { return }
+        guard delay > 0 else { return sign(chinese: ascii, near: sink?.wordBegins() ?? .zero) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, let now = self.lastAscii, now != ascii, Self.composing !== self else { return }
+            self.sign(chinese: !now, near: self.sink?.wordBegins() ?? .zero)
+        }
     }
 
     private func sign(chinese: Bool, near caret: NSRect) {
@@ -164,7 +174,7 @@ final class InputEngine {
                Date().timeIntervalSince(lastDeployingNotice) > 2.5,
                let sink {
                 lastDeployingNotice = Date()
-                say(L10n.t("status.deploying", fallback: "正在准备词库…"), near: sink.caretRect())
+                say(L10n.t("status.deploying", fallback: "正在准备词库…"), near: sink.wordBegins())
             }
             return false
         }
@@ -376,7 +386,7 @@ final class InputEngine {
         followAssist(st)
         if st.isComposing { face.show(composition(st), news: false) }
 
-        if let last = lastAscii, last != st.isAscii { sign(chinese: !st.isAscii, near: sink.caretRect()) }
+        if let last = lastAscii, last != st.isAscii { signMode(after: wrote ? 0.06 : 0) }
         lastAscii = st.isAscii
     }
 

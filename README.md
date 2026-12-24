@@ -27,11 +27,26 @@ Luma 基于 [librime](https://github.com/rime/librime) 引擎与 [雾凇拼音 r
 
 选中的词下面有一小片亮起的玻璃，跟着选中项滑动；按 Shift 切换中 / 英时，它在「中」与「A」之间滑过。
 
-**描红**（在输入法菜单或「设置 → 外观 → 样式」里切换，默认仍是候选栏）：没有框。字先用朱墨写在你正写的这一行里，用的就是那里的字体；空格一按，墨从左往右压过去，变成黑字。正在打的那个字淡一些，表示还可能变；手停下来，别的读法才像小注一样出现在旁边：先列最可能的几个，每个都写全，不出输入框；按 `=` 看后面的，按 `-` 回来。长句只写不一样的那几个字。AI 的读法用另一种墨写。墨色可选朱或蓝。
+**描红**（在输入法菜单或「设置 → 外观 → 样式」里切换，默认仍是候选栏）：没有框。字先用朱墨写在你正写的这一行里，用的就是那里的字体；空格一按，墨从左往右压过去，变成黑字。正在打的那个字淡一些，表示还可能变；手停下来，别的读法才像小注一样出现在旁边：先列最可能的几个，每个都写全，不出输入框。长句只写不一样的那几个字。AI 的读法用另一种墨写。墨色可选朱或蓝。
 
 | 浅色 | 深色 |
 |---|---|
 | <img src="docs/images/inline-light.png" width="360"> | <img src="docs/images/inline-dark.png" width="360"> |
+
+**描红的按键**只有三条规矩：红字就是空格会写下的字；旁边的编号就是眼前看到的，从 2 数起，AI 的接在最后；↓ ↑ 只是看，→ ← 才换。
+
+| 按键 | 作用 |
+|---|---|
+| 空格 | 写下红字 |
+| `2` `3` `4` … | 写下旁边那个；没有这个编号就什么也不写。`1` 是最初的红字 |
+| ⇥ | 写下 AI 的读法 |
+| → ← | 红字换成下一个 / 上一个，旁边不动 |
+| ↓ ↑（或 `=` `-`、⇟ ⇞，在旁边滚动） | 旁边换下一排 / 上一排，红字不动；已经是第一排时按 ↑，红字变回最初那个 |
+| ← （红字是最初那个时） | 进到拼音里改字母 |
+| ↩ | 写下字母本身 |
+| Esc | 不写了 |
+
+「设置 → 用法」里有一行字可以直接试这些键，菜单里的「描红怎么用…」也通向那里。
 
 **写下的字尽量不动。** 拼音打到一半时，引擎常会把前面的字也猜成别的：打 `xianzai`，「现在」中途会变成「闲杂」。描红在音节没打完时先留着字母，前面的字原样不动，打完了再读。411 句日常短句里，字改过去又改回来的句子从 58% 降到 20%（`--steady tests/daily/daily.tsv` 可以重跑）。
 
@@ -85,18 +100,21 @@ curl -fsSL https://raw.githubusercontent.com/fancyecho/LumsIME/main/scripts/get.
 
 ### 使用
 
+候选栏的按键（描红的在上面）：
+
 | 按键 | 作用 |
 |---|---|
 | 空格 / 数字键 | 上屏候选（自适应 `menu/page_size` 配置） |
 | ← →（竖排为 ↑ ↓） | 移动选中项 |
 | `-` `=` 或 ⇞ ⇟ / 点击翻页箭头 | 翻页 |
+| ⇥ 或 `8` `9` `0` | 选 AI 候选 |
 | Shift | 中 / 英切换（正在输入的拼音会直接上屏为英文） |
 | Esc | 取消输入 |
 | 鼠标悬停 / 点击 | 预览与选择候选 |
 
 输入法菜单精简保留了最高频操作（**样式**、**智能纠错**、**AI 辅助**、**设置…**、**重新载入词库**、**检查更新…**）；其余外观、输入、AI 与隐私（含**按应用排除列表**）选项都在**设置**窗口里，并随系统语言自动切换中文 / English 界面。
 
-「设置 → 输入」里可以改**每页候选数**、关掉**中文标点**、指定**默认英文的应用**（比如终端，新的输入框从英文开始）；进入一个和上一个输入框中英状态不同的输入框时，光标处会闪一下「中 / A」。「设置 → 技巧」列出了所有按键和候选上各种标记的意思。配置文件写错、词库载入失败时，Luma 会弹出提示，菜单里也会出现「词库载入失败 · 打开配置文件夹」。
+「设置 → 输入」里可以改**每页候选数**、关掉**中文标点**、指定**默认英文的应用**（比如终端，新的输入框从英文开始）；进入一个和上一个输入框中英状态不同的输入框时，光标处会闪一下「中 / A」。「设置 → 用法」列出了所有按键和候选上各种标记的意思。配置文件写错、词库载入失败时，Luma 会弹出提示，菜单里也会出现「词库载入失败 · 打开配置文件夹」。
 
 ### 自定义
 
@@ -234,7 +252,22 @@ A small patch of brighter glass marks the chosen word and glides along with it; 
 
 Candidates run **across** or **down**, at four **text sizes** (15, 18, 21 and 24 points; the whole bar scales with its words). At the top of Settings → Appearance is a real bar, on a light page and a dark one at once, so every change shows as you make it.
 
-**In the line** (描红; switch in the input menu or Settings → Appearance → Style; the candidate bar stays the default): no bar at all. The word stands in the line you're writing, in its own typeface, in red; Space runs the ink over it and it's black. The character being typed is paler, because it may still change; when your hand rests, the other readings appear beside it like notes: the likeliest few, each whole and inside the field, with `=` for the ones after and `-` to go back. Of a long sentence only what differs is written out. AI readings are in the other ink. Red or blue ink.
+**In the line** (描红; switch in the input menu or Settings → Appearance → Style; the candidate bar stays the default): no bar at all. The word stands in the line you're writing, in its own typeface, in red; Space runs the ink over it and it's black. The character being typed is paler, because it may still change; when your hand rests, the other readings appear beside it like notes: the likeliest few, each whole and inside the field. Of a long sentence only what differs is written out. AI readings are in the other ink. Red or blue ink.
+
+Its keys go by three rules: the red word is what Space writes; the numbers beside it are the ones you can see, from 2 on, AI's last; ↓ ↑ only look, → ← change the word.
+
+| Key | Action |
+|---|---|
+| Space | Write the red word |
+| `2` `3` `4` … | Write the one beside it with that number; if there's none in sight, nothing. `1` is the red word as it first stood |
+| Tab | Write AI's reading |
+| → ← | Change the red word to the next / the one before; what's beside it stays |
+| ↓ ↑ (or `=` `-`, Page Down / Up, scrolling over them) | The next few / those before; the red word stays. At the first few, ↑ gives back the word as it first stood |
+| ← (on the word as it first stood) | Into its pinyin, to mend it |
+| Return | Write the letters themselves |
+| Esc | Write nothing |
+
+Settings → How To has a line to try them on; so does **How It Works…** in the input menu.
 
 **What's written stays put.** Halfway through a syllable the engine often reads the words before it differently too: on the way through `xianzai`, 现在 turns into 闲杂 for one key. So a syllable still being typed stays as letters, and the words before it wait until it's whole. Over 411 everyday sentences, those in which a character changed and changed back fell from 58% to 20% (`--steady tests/daily/daily.tsv` measures it).
 
@@ -397,37 +430,34 @@ build/LumaIME.app/Contents/MacOS/LumaIME --demo         # an automatic demo
 
 | Path | Purpose |
 |---|---|
-| `Sources/Rime.swift` | librime C API wrapper, data directories |
-| `Sources/InputEngine.swift` | Per-session logic: keys → commit / marked text / candidates |
-| `Sources/InputController.swift` | `IMKInputController` bridge and input menu |
-| `Sources/CandidatePanel.swift` | Floating panel lifecycle, positioning, and animation timers |
-| `Sources/CandidateBarView.swift` | Horizontal & vertical candidate bar, hover, clickable paging, toasts |
-| `Sources/GlassMaterials.swift` | The liquid and frosted glass, the ink that answers to the page, and the light under the chosen word |
-| `Sources/PanelStyle.swift` | Style tokens, OKLCH spectrum, accessibility & layout types |
-| `Sources/Moments.swift` | The landing light, the little moments and the event-driven cat |
-| `Sources/Settings.swift` | Settings, tone-marked pinyin header, pre-warmed syllable splitting |
-| `Sources/L10n.swift` | Native zh-Hans / en localization helper |
-| `Sources/PreferencesWindow.swift` | The Settings window and its live store |
-| `Sources/PanelPreview.swift` | The live bar at the top of Settings → Appearance |
-| `Sources/Notice.swift` | Alerts that float without taking focus: a failed load, the grammar model offer |
-| `Sources/InlineComposer.swift` | 描红: composes a word in the page's own line, drawing only what the field's answers bear out |
-| `Sources/InlineFit.swift` | 描红: whether a field's answers can be believed, and how each app has done |
-| `Sources/InlineReading.swift`, `InlineSurface.swift`, `PageLayers.swift`, `PageClient.swift` | 描红: what stands in the line, what's drawn over it, the layers that tint ink and clear paper, and the questions a field is asked |
-| `Sources/InlineCheck.swift` | Types into real and awkward text fields off screen (`scripts/inline_check.sh`) |
+| `Sources/Engine/` | Keys, Rime, the model and the text: everything but how words are shown |
+| `Engine/InputEngine.swift` | Per-session logic: keys → input → what's written |
+| `Engine/Face.swift` | What the engine asks of a way of showing words, and which word leads |
+| `Engine/Rime.swift` | librime C API wrapper, data directories |
+| `Engine/InputController.swift`, `TextSink.swift` | `IMKInputController` bridge and input menu; what a text field is asked |
+| `Engine/TypingContext.swift`, `Syllables.swift` | The text before the caret, and word habits; pinyin syllables |
+| `Engine/AIAssist.swift` | AI assist: settings, the chat-completions client, remembered picks |
+| `Engine/GrammarModel.swift` | Downloads, checks and switches on the grammar model |
+| `Sources/Bar/` | The candidate bar. It and `Inline/` know nothing of each other (`scripts/check_split.sh`) |
+| `Bar/BarFace.swift`, `CandidateArrangement.swift` | Its order, its numbers and its keys |
+| `Bar/CandidatePanel.swift`, `CandidateBarView.swift` | The floating panel and what's on it |
+| `Bar/GlassMaterials.swift`, `PanelStyle.swift`, `Moments.swift` | The glass and its light, style tokens, the little moments and the cat |
+| `Sources/Inline/` | 描红 |
+| `Inline/InlineFace.swift`, `InlineChoices.swift` | Its order, its numbers and its keys: the three rules |
+| `Inline/InlineReading.swift`, `InlineNotes.swift` | What stands in the line; what stands beside it, and where |
+| `Inline/InlineComposer.swift`, `InlineFit.swift`, `PageClient.swift` | Asks the field where the word is, whether to believe it, and draws only what the answers bear out |
+| `Inline/InlineSurface.swift`, `PageLayers.swift` | The windows over the page, and the layers that tint ink and clear paper |
+| `Inline/InlineGuide.swift`, `InlinePractice.swift`, `InlinePage.swift` | Settings → How To: a line to try the keys on |
+| `Inline/InlineCheck.swift`, `InlineTests.swift` | Types into real and awkward text fields off screen (`scripts/inline_check.sh`); its unit tests |
+| `Sources/App/` | Settings and its window, notices, updates, the standalone preview window |
 | `Sources/SelfTests.swift` | Automated unit & regression tests (`--test`, `scripts/test.sh`) |
-| `Sources/Updater.swift` | GitHub Releases update check and in-place install |
-| `Sources/AIAssist.swift` | AI assist: settings, the chat-completions client, remembered picks |
-| `Sources/AISettingsWindow.swift` | Opens Settings on AI Assist (`--ai-settings`) |
-| `Sources/TypingContext.swift` | The text before the caret, and word habits |
 | `Support/rime/lua/luma_typo.lua` | Decides where typo corrections go among the candidates |
 | `Support/rime/lua/luma_kind.lua` | Tags phrases Rime assembled, so AI suggestions can outrank them |
 | `Support/rime/lua/luma_fix.lua` | Function-word rules: 把→吧, 以下→一下, 在→再 |
 | `Support/rime/luma.yaml` | Schema additions: the grammar model and its settings, the function-word filter |
 | `Support/rime/luma_chat.txt` | Everyday chat phrases; `scripts/make_chat_dict.py` turns them into `luma_chat.dict.yaml` |
-| `Sources/GrammarModel.swift` | Downloads, checks and switches on the grammar model |
 | `tests/daily/` | Everyday sentences for `eval_daily.sh`; `gen.py` makes `daily.tsv` |
 | `scripts/make_typo_schema.py` | Generates the typo-spelling prism and the patch that wires it in |
-| `Sources/Playground.swift` | Standalone preview window |
 | `design/` | HTML design comps |
 
 ---

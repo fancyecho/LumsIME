@@ -291,9 +291,12 @@ final class PreferencesWindow {
 
     /// `--preview-prefs`: shows a tab and, with a snapshot path, draws the window there and quits.
     func preview(tab name: String, snapshot: String?) {
-        let tabs: [String: Tab] = ["appearance": .appearance, "input": .input, "ai": .ai, "tips": .tips, "updates": .updates]
-        show(tab: tabs[name] ?? .appearance)
-        guard let snapshot else { return }
+        let tabs: [String: Tab] = ["appearance": .appearance, "input": .input, "ai": .ai, "tips": .tips, "guide": .tips, "updates": .updates]
+        guard let snapshot else { return show(tab: tabs[name] ?? .appearance) }
+        // (Off the screen, and without coming forward: it's only for the picture.)
+        prepare(tab: tabs[name] ?? .appearance)
+        window?.setFrameOrigin(NSPoint(x: -9000, y: 200))
+        window?.orderFrontRegardless()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             guard let view = self?.window?.contentView?.superview ?? self?.window?.contentView,
                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
@@ -304,6 +307,13 @@ final class PreferencesWindow {
     }
 
     func show(tab: Tab? = nil) {
+        prepare(tab: tab)
+        // The input method is a background app; it has to come forward for fields to accept input.
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func prepare(tab: Tab?) {
         if let tab { router.tab = tab }
         PreferencesStore.shared.refresh()
         if window == nil {
@@ -318,9 +328,6 @@ final class PreferencesWindow {
             w.center()
             window = w
         }
-        // The input method is a background app; it has to come forward for fields to accept input.
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
     }
 }
 
@@ -347,14 +354,15 @@ final class EditingWindow: NSWindow {
 // MARK: - Root Tabs
 
 private struct PreferencesView: View {
-    static let size = NSSize(width: 520, height: 580)
+    /// (The tabs are each as wide as the widest: narrower than this, the system folds them all away.)
+    static let size = NSSize(width: L10n.isChinese ? 540 : 610, height: 600)
 
     let store: PreferencesStore
     let router: PreferencesWindow.Router
 
     var body: some View {
         TabView(selection: Binding(get: { router.tab }, set: { router.tab = $0 })) {
-            AppearanceTab(store: store)
+            AppearanceTab(store: store) { router.tab = .tips }
                 .tabItem { Label(L10n.t("prefs.tab.appearance", fallback: "外观"), systemImage: "sparkles") }
                 .tag(PreferencesWindow.Tab.appearance)
 
@@ -366,8 +374,8 @@ private struct PreferencesView: View {
                 .tabItem { Label(L10n.t("prefs.tab.ai", fallback: "AI 辅助"), systemImage: "wand.and.stars") }
                 .tag(PreferencesWindow.Tab.ai)
 
-            TipsTab(inline: PageLayers.works && store.style == .inline)
-                .tabItem { Label(L10n.t("prefs.tab.tips", fallback: "技巧"), systemImage: "lightbulb") }
+            TipsTab(ink: PageLayers.works && store.style == .inline ? store.ink : nil)
+                .tabItem { Label(L10n.t("prefs.tab.tips", fallback: "用法"), systemImage: "hand.point.up.left") }
                 .tag(PreferencesWindow.Tab.tips)
 
             UpdatesTab(store: store)
@@ -385,6 +393,7 @@ private struct PreferencesView: View {
 /// back to, so its settings are there, folded.
 private struct AppearanceTab: View {
     let store: PreferencesStore
+    let explain: () -> Void
     @State private var showsBar = CommandLine.arguments.contains("--unfold")  // (for screenshots)
     @State private var showsTouches = CommandLine.arguments.contains("--unfold")
 
@@ -401,6 +410,9 @@ private struct AppearanceTab: View {
                 if PageLayers.works { stylePicker }
                 if inline {
                     LabeledContent(L10n.t("prefs.ink", fallback: "墨色")) { InkPicker(store: store) }
+                    LabeledContent(L10n.t("prefs.guide", fallback: "怎么用")) {
+                        Button(L10n.t("prefs.guide.open", fallback: "看说明，试一试"), action: explain)
+                    }
                 } else {
                     barChoices
                 }
@@ -896,67 +908,16 @@ private struct AppListEditor: View {
 
 /// What the keys do and what the marks mean, in the style in use, which the style itself never says.
 private struct TipsTab: View {
-    let inline: Bool
-
-    private struct Tip: Identifiable {
-        let keys: [String]
-        let text: String
-        var id: String { text }
-    }
-
-    private var keyTips: [Tip] {
-        [
-            Tip(keys: ["⇧"], text: L10n.t("tips.shift", fallback: "中 / 英切换；正在输入的拼音直接作为英文上屏")),
-            Tip(keys: [L10n.t("tips.key.space", fallback: "空格"), "1–9"], text: L10n.t("tips.commit", fallback: "上屏选中的候选 / 对应编号的候选")),
-            Tip(keys: ["←", "→"], text: L10n.t("tips.move", fallback: "移动选中项（竖排时用 ↑ ↓）")),
-            Tip(keys: ["-", "="], text: L10n.t("tips.page", fallback: "翻页，也可以用 Page Up / Page Down 或点翻页箭头")),
-            Tip(keys: ["⇥", "8 9 0"], text: inline ? L10n.t("tips.ai.inline", fallback: "选 AI 的读法：用另一种墨写的")
-                : L10n.t("tips.ai", fallback: "选 AI 候选：候选栏最右端、竖线后面的那几个")),
-            Tip(keys: ["↩"], text: L10n.t("tips.return", fallback: "把打出的字母原样上屏")),
-            Tip(keys: ["esc"], text: L10n.t("tips.escape", fallback: "取消输入")),
-            Tip(keys: ["⌥", "…"], text: L10n.t("tips.option", fallback: "输入键盘布局里的符号，比如 ⌥[ 是 “")),
-            Tip(keys: ["⇧", "A–Z"], text: L10n.t("tips.capital", fallback: "没在输入拼音时，直接打出大写字母")),
-        ]
-    }
+    /// 描红 is on: how it goes. Else the bar's keys.
+    let ink: LumaInk?
 
     var body: some View {
         Form {
-            Section(L10n.t("tips.section.keys", fallback: "按键")) {
-                ForEach(keyTips) { tip in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        HStack(spacing: 4) {
-                            ForEach(tip.keys, id: \.self) { KeyCap(label: $0) }
-                        }
-                        .frame(width: 104, alignment: .leading)
-                        Text(tip.text)
-                    }
-                }
-            }
-            if inline {
-                Section(L10n.t("tips.section.inline", fallback: "行里的字")) {
-                    mark(HStack(spacing: 0) { sample("月", 1); sample("光", InlineReader.growing) },
-                         L10n.t("tips.inline.pale", fallback: "淡一点的，是正在打的那个字，还可能变"))
-                    mark(HStack(spacing: 0) { sample("现", 1); sample("za", 1) },
-                         L10n.t("tips.inline.held", fallback: "音节没打完时先留着字母，前面的字不动"))
-                    mark(HStack(alignment: .top, spacing: 2) { Text(verbatim: "2").font(.system(size: 9, weight: .medium)); Text(verbatim: "越广").font(.system(size: 15)) }
-                            .foregroundStyle(.secondary),
-                         L10n.t("tips.inline.rest", fallback: "手停一下，别的读法才出现，先列最可能的几个；按 = 看后面的"))
-                    mark(HStack(alignment: .top, spacing: 2) { Text(verbatim: "8").font(.system(size: 9, weight: .medium)); Text(verbatim: "实践").font(.system(size: 15)) }
-                            .foregroundStyle(Color(cgColor: LumaSettings.ink.hue.other.color(scheme == .dark ? .dark : .light, sure: 1))),
-                         L10n.t("tips.inline.ai", fallback: "用另一种墨写的，是 AI 的读法"))
-                    mark(Text(verbatim: "月光").font(.system(size: 15)).overlay(alignment: .bottom) { Rectangle().fill(tint(1)).frame(height: 1.5).offset(y: 2) },
-                         L10n.t("tips.inline.line", fallback: "染不了色的底上，改在字下画一道细线"))
-                }
-            } else {
-                Section(L10n.t("tips.section.marks", fallback: "候选上的标记")) {
-                    mark(Text("词").font(.system(size: 16.5)),
-                         L10n.t("tips.mark.lead", fallback: "透镜下的词会放大一点：按空格上屏的就是它"))
-                    mark(HStack(alignment: .firstTextBaseline, spacing: 3) { Text(verbatim: "8").font(.system(size: 9, weight: .medium)); Text(verbatim: "实践").font(.system(size: 15)) }
-                            .foregroundStyle(LumenStyle.accent),
-                         L10n.t("tips.mark.ai", fallback: "AI 推测的读法"))
-                    mark(Circle().fill(LumenStyle.accent).frame(width: 5, height: 5),
-                         L10n.t("tips.mark.typo", fallback: "纠正了手误的候选；显示拼音时，改过的音节也是这个颜色"))
-                }
+            if let ink { InlineGuide(ink: ink) } else { BarGuide() }
+            Section(ink == nil ? L10n.t("tips.section.typing", fallback: "打字") : L10n.t("tips.section.also", fallback: "另外")) {
+                TipRow(keys: ["⇧"], text: L10n.t("tips.shift", fallback: "中 / 英切换；正在输入的拼音直接作为英文上屏"))
+                TipRow(keys: ["⇧", "A–Z"], text: L10n.t("tips.capital", fallback: "没在输入拼音时，直接打出大写字母"))
+                TipRow(keys: ["⌥", "…"], text: L10n.t("tips.option", fallback: "输入键盘布局里的符号，比如 ⌥[ 是 “"))
             }
             Section(L10n.t("tips.section.learning", fallback: "它会记住")) {
                 Text(L10n.t("tips.learning", fallback: "同一个读音你常选哪个词、某个词后面常接哪个词、选过的 AI 候选，都记在本机，下次直接排在前面。可以在「输入」和「AI 辅助」里清除。"))
@@ -964,37 +925,6 @@ private struct TipsTab: View {
             }
         }
         .formStyle(.grouped)
-    }
-
-    @Environment(\.colorScheme) private var scheme
-
-    private func tint(_ sure: Double) -> Color {
-        Color(cgColor: LumaSettings.ink.hue.color(scheme == .dark ? .dark : .light, sure: sure))
-    }
-
-    private func sample(_ text: String, _ sure: Double) -> some View {
-        Text(verbatim: text).font(.system(size: 15)).foregroundStyle(tint(sure))
-    }
-
-    private func mark(_ symbol: some View, _ text: String) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            symbol.frame(width: 104, alignment: .leading)
-            Text(text)
-        }
-    }
-}
-
-private struct KeyCap: View {
-    let label: String
-
-    var body: some View {
-        Text(label)
-            .font(.system(size: 11, weight: .medium, design: .rounded))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .frame(minWidth: 20)
-            .background(RoundedRectangle(cornerRadius: 4).fill(.quaternary))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3), lineWidth: 0.5))
     }
 }
 

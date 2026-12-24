@@ -22,7 +22,7 @@ final class InlineFace: Face {
             self?.live = false
             self?.engine.fallBack(why)
         }
-        composer.restated = { [weak self] in self?.change(.choose) }
+        composer.restated = { [weak self] in self?.change { _ in true } }
     }
 
     /// They stand in a row, whatever the bar does.
@@ -59,8 +59,7 @@ final class InlineFace: Face {
             // the word goes with it.
             if !news, st.place != highlighted {
                 if abs(st.place - highlighted) >= min(st.pageSize, 5) { _ = choices.look(st.place > highlighted ? 1 : -1) } else { choices.follow(st.place) }
-                composer.show(choices)
-                return change(.choose)
+                return show(choices, .choose)
             }
             return composer.show(choices)
         }
@@ -95,61 +94,35 @@ final class InlineFace: Face {
         }
     }
 
-    /// Shows the same input again, as the hand rests or chooses.
-    private func change(_ cause: InlineComposer.Cause) {
-        guard live, let choices = composer.choices else { return }
-        show(choices, cause)
-    }
-
     // MARK: - Keys
 
     func key(_ sym: Int32, _ flags: NSEvent.ModifierFlags, _ input: Composition) -> Bool? {
         guard live, let choices = composer.choices, flags.isDisjoint(with: [.command, .control, .option]) else { return nil }
-        let plain = flags.isDisjoint(with: [.shift])
-        switch sym {
-        case Key.down, Key.pageDown: look(1)
-        case Key.up, Key.pageUp: look(-1)
-        case Key.equal where plain && Self.isPinyin(input.state.input): look(1)
-        case Key.minus where plain && Self.isPinyin(input.state.input): look(-1)
-        // Among the letters, ← and → are the caret's; and from the first word ← goes back to them.
-        case Key.right where plain && !choices.apart: step(1)
-        case Key.left where plain && !choices.apart:
-            guard !step(-1) else { return true }
+        let typed = input.state.input, pinyin = typed != "v" && typed.allSatisfy { $0 == "'" || $0.isASCII && $0.isLowercase }
+        switch choices.act(sym, shift: flags.contains(.shift), keys: Self.keys(input.state), pinyin: pinyin) {
+        case nil: return nil
+        case .nothing: return true
+        case .look(let way): look(way)
+        case .step(let way): change { $0.step(way) }
+        case .restart: change { $0.restart() }
+        case .write(let reading): take(reading)
+        case .word:
+            if let word = standing {
+                engine.write(word)
+            } else {
+                engine.noteChoice(choices.word.text)
+                return nil  // Rime takes its highlighted candidate
+            }
+        case .letters:
             engine.highlight(0)  // (from any other, Rime's ← goes to the candidate before)
             highlighted = 0
             return nil
-        case Key.home where plain && !choices.apart: return restart() ? true : nil
-        case Key.space where plain: return space(choices)
-        case Key.tab where plain:
-            // The model's reading; while it's still being asked, nothing: what Tab does isn't to depend on
-            // whether the answer has come. Without it, Rime's.
-            if let reading = choices.models1st { take(reading) } else if !choices.awaited, input.suggestions == nil { return nil }
-        default: return pick(sym, choices, input)
         }
         return true
     }
-
-    /// An input that's nothing but pinyin: in others (v1, cC1+2) figures and signs are part of it.
-    private static func isPinyin(_ input: String) -> Bool { input != "v" && input.allSatisfy { $0 == "'" || $0.isASCII && $0.isLowercase } }
 
     /// The keys that pick the first, the second and so on: the user's own, and after those the figures left.
     private static func keys(_ st: RimeState) -> [String] { st.selectKeys + RimeState.digits.filter { !st.selectKeys.contains($0) } }
-
-    private func space(_ choices: InlineChoices) -> Bool? {
-        if let word = standing {
-            engine.write(word)
-            return true
-        }
-        engine.noteChoice(choices.word.text)
-        return nil  // Rime takes its highlighted candidate
-    }
-
-    /// The keys with numbers. One that none in sight has does nothing: it isn't to write what can't be seen.
-    private func pick(_ sym: Int32, _ choices: InlineChoices, _ input: Composition) -> Bool? {
-        guard let key = KeyMap.character(sym), Self.isPinyin(input.state.input), let at = Self.keys(input.state).firstIndex(of: key) else { return nil }
-        take(choices.reading(at + 1))
-        return true
-    }
 
     private func take(_ reading: InlineChoices.Reading?) {
         guard let reading, let choices = composer.choices else { return }
@@ -165,17 +138,10 @@ final class InlineFace: Face {
         choices.word == word ? composer.show(choices) : show(choices, .choose)
     }
 
-    @discardableResult
-    private func step(_ way: Int) -> Bool {
-        guard var choices = composer.choices, choices.step(way) || way > 0 else { return false }
+    /// Chooses another word, if `how` finds one.
+    private func change(_ how: (inout InlineChoices) -> Bool) {
+        guard var choices = composer.choices, how(&choices) else { return }
         show(choices, .choose)
-        return true
-    }
-
-    private func restart() -> Bool {
-        guard var choices = composer.choices, choices.restart() else { return false }
-        show(choices, .choose)
-        return true
     }
 
     // MARK: - The word written

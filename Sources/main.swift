@@ -97,6 +97,7 @@ if let dir = LumaSettings.argument("--inline-check") {
     LumaPaths.bootRime(logToStderr: false)
     Rime.shared.start(fullCheck: false, wait: true)
     app.setActivationPolicy(.prohibited)
+    MainActor.assumeIsolated { CandidatePanel.silent = true }
     let check = MainActor.assumeIsolated { InlineCheck(folder: dir, only: LumaSettings.argument("--only")) }
     DispatchQueue.main.async { MainActor.assumeIsolated { check.run() } }
     withExtendedLifetime(check) { app.run() }

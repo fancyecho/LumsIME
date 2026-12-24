@@ -317,8 +317,9 @@ final class InlineComposer {
     /// line's: `shortest` is the characters'.)
     private func standing(_ line: NSRect, _ size: CGFloat, as shortest: CGFloat) -> NSRect {
         if shortest > size, line.height > shortest * 1.15 { return NSRect(x: line.minX, y: line.minY, width: line.width, height: shortest) }
-        let own = size * 1.4
-        return line.height > own * 1.15 ? NSRect(x: line.minX, y: line.minY, width: line.width, height: own) : line
+        // (1.19: from its top to its bottom, the system's type. It stands at the foot of a line made taller.)
+        let own = size * 1.19
+        return line.height > size * 1.6 ? NSRect(x: line.minX, y: line.minY, width: line.width, height: own) : line
     }
 
     /// Only what can be in sight. In a one-line field the text slides left once it's full: the caret
@@ -443,7 +444,7 @@ final class InlineComposer {
 
     /// Writes something at the caret for a moment, in the page itself. Not where the caret can't be told,
     /// or stands in a place no caret would.
-    func sign(_ text: String, ink: InlineNotes.Ink, at caret: NSRect, in sink: TextSink?, for seconds: Double = 0.9) -> Bool {
+    func sign(_ text: String, ink: InlineNotes.Pen, at caret: NSRect, in sink: TextSink?, for seconds: Double = 0.9) -> Bool {
         guard caret.isOnScreen, (8...160).contains(caret.height) else { return false }
         let height = caret.height, told = sink?.fontSize() ?? 0, size = (height * 0.5...height).contains(told) ? told : height * 0.8
         signing?.cancel()

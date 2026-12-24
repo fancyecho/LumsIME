@@ -34,6 +34,9 @@ probe() {
   fi
 }
 
+echo "== the bar and 描红 apart"
+./scripts/check_split.sh
+
 echo "== key probes"
 probe basics "$TMP/u3" --keys "nihao return shijie esc wo space S+H i 1 haode 2 bksp"
 mkdir -p "$TMP/u2"

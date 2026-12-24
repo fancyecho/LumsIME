@@ -11,7 +11,7 @@ struct InlineNotes: Equatable {
     enum Entry: Equatable { case word(String), look(Int) }
     /// In what a note is written: the page's own ink, 描红's, or the other of the two. The model's have no
     /// sign of their own, only that other ink, as each reader of a book printed in two colours has theirs.
-    enum Ink: Equatable { case page, own, other }
+    enum Pen: Equatable { case page, own, other }
 
     struct Mark {
         /// What's written, or an arrow drawn: ⌄ and ⌃, for the keys that do the same.
@@ -20,7 +20,7 @@ struct InlineNotes: Equatable {
         var at: CGPoint  // the left end of its baseline; of an arrow, its middle
         var font: NSFont
         var strength: Double
-        var ink = Ink.page
+        var ink = Pen.page
         /// What it belongs to, for the pointer.
         var entry: Entry?
 
@@ -51,6 +51,13 @@ struct InlineNotes: Equatable {
         context.scaleBy(x: scale, y: scale)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        draw(side, hue: hue, pointed: pointed)
+        NSGraphicsContext.restoreGraphicsState()
+        return context.makeImage()
+    }
+
+    /// Draws the marks as `side` has them, from the strip's own corner.
+    func draw(_ side: PageLayers.Side, hue: PageLayers.Hue, pointed: Entry? = nil) {
         for mark in marks {
             let color = Self.color(mark.ink, side, hue, mark.entry != nil && mark.entry == pointed ? 1 : mark.strength)
             switch mark.what {
@@ -67,11 +74,9 @@ struct InlineNotes: Equatable {
                 path.stroke()
             }
         }
-        NSGraphicsContext.restoreGraphicsState()
-        return context.makeImage()
     }
 
-    private static func color(_ ink: Ink, _ side: PageLayers.Side, _ hue: PageLayers.Hue, _ strength: Double) -> NSColor {
+    private static func color(_ ink: Pen, _ side: PageLayers.Side, _ hue: PageLayers.Hue, _ strength: Double) -> NSColor {
         if ink != .page, let color = NSColor(cgColor: (ink == .own ? hue : hue.other).color(side, sure: 1)) { return color.withAlphaComponent(min(1, strength * 1.3)) }
         return side == .light ? NSColor(srgbRed: 0.11, green: 0.11, blue: 0.1, alpha: strength)
             : NSColor(srgbRed: 0.96, green: 0.94, blue: 0.91, alpha: min(1, strength * 1.12))
@@ -84,11 +89,11 @@ struct InlineNotes: Equatable {
 
     /// Something about Luma itself, for a moment: which mode it is now, in the ink that it writes in (中 is
     /// written in 描红's, A straight in the page's own), or that it isn't ready yet.
-    static func sign(_ text: String, ink: Ink, beside end: NSRect, size: CGFloat) -> InlineNotes {
+    static func sign(_ text: String, ink: Pen, beside end: NSRect, size: CGFloat) -> InlineNotes {
         beside(end, size, text, .sign, font: .systemFont(ofSize: min(28, max(12, (size * 0.86).rounded())), weight: .medium), strength: ink == .page ? 0.72 : 1, ink: ink)
     }
 
-    private static func beside(_ end: NSRect, _ size: CGFloat, _ text: String, _ kind: Kind, font: NSFont, strength: Double, ink: Ink) -> InlineNotes {
+    private static func beside(_ end: NSRect, _ size: CGFloat, _ text: String, _ kind: Kind, font: NSFont, strength: Double, ink: Pen) -> InlineNotes {
         let width = ceil((text as NSString).size(withAttributes: [.font: font]).width), gap = max(6, size * 0.34)
         let frame = NSRect(x: end.maxX + 3, y: end.minY, width: gap + width + 14, height: end.height).integral
         let base = end.midY - frame.minY - size * 0.36
@@ -142,7 +147,8 @@ struct InlineNotes: Equatable {
     static func readings(_ choices: inout InlineChoices, _ stand: inout Stand, at place: Place, pick: @escaping (Entry) -> Void) -> InlineNotes? {
         let (end, size, room) = (place.end, place.size, place.room), lead = choices.lead.text
         let big = size >= 34
-        let n: CGFloat = big ? floor((size - 2) / 2) : max(14, min((size * 0.96).rounded(), max(14, end.height - 2)))
+        // (Beside a heading they're notes all the same: they don't grow with it all the way.)
+        let n: CGFloat = big ? floor((size - 2) / 2) : max(14, min((min(size * 0.96, 19 + max(0, size - 20) * 0.3)).rounded(), max(14, end.height - 2)))
         let words = NSFont.systemFont(ofSize: n), strong = NSFont.systemFont(ofSize: n, weight: .semibold)
         let digits = NSFont.monospacedDigitSystemFont(ofSize: max(9.5, (n * 0.58).rounded()), weight: .medium)
         let slot = digits.pointSize * 0.66 + 3, gap = n, turning = n * 1.1
@@ -181,7 +187,8 @@ struct InlineNotes: Equatable {
         stand.reach[row] = reach
         if stand.beside == true, reach > beside + 1 { stand.beside = false }  // (a longer word is being tried)
         let inLine = stand.beside == true, starts = slots.indices.map { c in slots[..<c].reduce(0) { $0 + $1 + gap } }
-        let rows = (shown.count + per - 1) / per, tall = big ? n * (inLine ? 1 : 1.4) + (inLine ? 2 : 0) : max(end.height, n * 1.12)
+        let rows = (shown.count + per - 1) / per, apart = !inLine && place.next == nil
+        let tall = big ? n * (inLine ? 1 : 1.4) + (inLine ? 2 : 0) : apart ? n * 1.4 : max(end.height, n * 1.12)
         let (back, on) = (choices.before, choices.after), wide = reach + (back || on ? turning : 0)
 
         let height = max(inLine ? end.height : 0, tall * CGFloat(rows))
@@ -207,11 +214,11 @@ struct InlineNotes: Equatable {
                                     + "#\(marked ? word : "")\(kept ?? 0)\(back)\(on)\(choices.bestIsAfter)\(wide)")
         // Where the strip begins is rounded to whole points; what stands in it isn't moved by that.
         let origin = x - frame.minX, top = mid - frame.minY + tall * CGFloat(rows) / 2
-        /// The baseline of a row. In the word's own line, the word's: that's by the size of its type, not of
-        /// the notes', and on a whole pixel, as the page's own is.
+        /// The baseline of a row. In a line of the page, that line's: it's by the size of its type, not of the
+        /// notes', and on a whole pixel, as the page's own is.
         func baseline(_ r: Int) -> CGFloat {
             let middle = top - tall * (CGFloat(r) + 0.5)
-            return big ? middle - n * 0.36 : ((middle - size * 0.385 + frame.minY) * 2).rounded() / 2 - frame.minY
+            return big ? middle - n * 0.36 : ((middle - (apart ? n : size) * 0.385 + frame.minY) * 2).rounded() / 2 - frame.minY
         }
         func ground(_ k: Int, _ width: CGFloat) -> NSRect {
             NSRect(x: origin + starts[k % per] - 5, y: top - tall * CGFloat(k / per + 1), width: width + 10, height: tall)
@@ -234,9 +241,9 @@ struct InlineNotes: Equatable {
             notes.grounds.append(ground(shown.count, slot + n))
         }
         // An arrow each way there is somewhere to go: they're the ↓ and ↑ keys, one over the other as those are.
-        let middle = baseline(rows - 1) + n * 0.36, at = origin + reach + n * 0.75
+        let middle = (baseline(0) + baseline(rows - 1)) / 2 + n * 0.36, at = origin + reach + n * 0.75
         for (way, able) in [(1, on), (-1, back)] where able {
-            let y = middle - (on && back ? CGFloat(way) * n * 0.24 : 0), ink: Ink = way > 0 && choices.bestIsAfter ? .other : .page
+            let y = middle - (on && back ? CGFloat(way) * n * 0.24 : 0), ink: Pen = way > 0 && choices.bestIsAfter ? .other : .page
             notes.marks.append(.init(what: .arrow(way), at: CGPoint(x: at, y: y), font: words, strength: 0.45, ink: ink, entry: .look(way)))
             let half = NSRect(x: at - n * 0.6, y: middle - (way > 0 ? tall / 2 : 0), width: n * 1.2, height: tall / 2)
             notes.zones.append((on && back ? half : NSRect(x: half.minX, y: middle - tall / 2, width: half.width, height: tall), .look(way)))

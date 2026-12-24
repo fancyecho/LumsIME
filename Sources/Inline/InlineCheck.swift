@@ -27,7 +27,6 @@ final class InlineCheck {
 
     func run() {
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-        CandidatePanel.silent = true
         guard PageLayers.works else { return print("this macOS doesn't have the layers 描红 needs: nothing to check") }
         if only == "moves" { return moves() }
         if only == "random" { return random() }
@@ -292,7 +291,21 @@ final class InlineCheck {
         } else {
             rows.append("     keys                   (without the model's: LUMA_AI_BASE_URL isn't set)")
         }
-        print((rows + (wrong.isEmpty ? ["ok   keys                   \(checked) things the guide says"] : wrong.map { "BAD  keys  " + $0 })).joined(separator: "\n"))
+        // Which mode it is, said at the caret, in the page.
+        field.empty()
+        field.insert("昨晚的")
+        for (name, sign, ink) in [("keys-sign-chinese", "中", InlineNotes.Pen.own), ("keys-sign-english", "A", .page)] {
+            _ = field.page?.refresh()
+            let caret = field.caretRect()
+            _ = InlineSurface.shared.sign(.sign(sign, ink: ink, beside: caret, size: 16), for: engine)
+            await wait(0.65)  // (off screen no display steps it up: it comes to its end by itself after half a second)
+            photograph(name, field)
+            InlineSurface.shared.unsign(for: engine)
+            await wait(0.05)
+        }
+        expect(!InlineSurface.shared.isUp, "a sign goes again")
+
+        print((rows + (wrong.isEmpty ? ["ok   keys                   \(checked) things the guide says\(field.remarks)"] : wrong.map { "BAD  keys  " + $0 })).joined(separator: "\n"))
         exit(wrong.isEmpty ? 0 : 1)
     }
 
@@ -459,13 +472,20 @@ class CheckField: TextSink {
     /// (What the system makes of `TextEngine.plain`.)
     func plainAttributes() -> [NSAttributedString.Key: Any] { [.underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: NSColor.clear] }
 
-    /// The page with whatever Luma has laid over it, as the display would show it.
+    /// The page with whatever Luma has laid over it, as the display would show it. (The window server now
+    /// and then has no picture to give: it's asked again, and if none comes the check says so rather than
+    /// leave one from another time lying there.)
     func photograph(_ path: String) {
-        let numbers = (InlineSurface.shared.windows + [window]).map { UInt($0.windowNumber) }
-        var raw = numbers.map { UnsafeRawPointer(bitPattern: $0) }
-        let list = CFArrayCreate(nil, &raw, raw.count, nil)!
-        guard let image = CGImage(windowListFromArrayScreenBounds: .null, windowArray: list, imageOption: [.boundsIgnoreFraming, .bestResolution]) else { return }
-        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        try? FileManager.default.removeItem(atPath: path)
+        for attempt in 0..<8 {
+            if attempt > 0 { RunLoop.main.run(until: Date().addingTimeInterval(0.012)) }
+            let numbers = (InlineSurface.shared.windows + [window]).map { UInt($0.windowNumber) }
+            var raw = numbers.map { UnsafeRawPointer(bitPattern: $0) }
+            guard let list = CFArrayCreate(nil, &raw, raw.count, nil),
+                  let image = CGImage(windowListFromArrayScreenBounds: .null, windowArray: list, imageOption: [.boundsIgnoreFraming, .bestResolution]) else { continue }
+            if (try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))) != nil { return }
+        }
+        remarks += " NO PICTURE \((path as NSString).lastPathComponent)"
     }
 }
 
