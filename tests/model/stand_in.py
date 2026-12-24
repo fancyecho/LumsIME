@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""A stand-in for the model behind AI assist, on this Mac only: `stand_in.py <port>`.
+"""A stand-in for the model behind AI assist, on this Mac only: `stand_in.py <port> [seconds]`.
 
-It answers a few pinyin after a moment, always the same, so that checks can tell where its readings go
+It answers a few pinyin after a moment (or so many seconds), always the same, so that checks can tell where its readings go
 (LUMA_AI_BASE_URL=http://127.0.0.1:<port> LUMA_AI_KEY=x)."""
 import json
 import re
@@ -29,7 +29,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         asked = re.search(r'拼音：(\w+)', body['messages'][-1]['content'])
-        time.sleep(0.06)
+        time.sleep(float(sys.argv[2]) if len(sys.argv) > 2 else 0.06)
         answer = json.dumps({'candidates': KNOWN.get(asked[1] if asked else '', []), 'sure': False}, ensure_ascii=False)
         out = json.dumps({'choices': [{'message': {'content': answer}}]}).encode()
         self.send_response(200)

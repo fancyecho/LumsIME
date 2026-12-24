@@ -167,7 +167,7 @@ struct InlineNotes: Equatable {
         let beside = big ? room.maxX - 12 - from : known.map { min($0 - from, n * 24) } ?? min((room.maxX - 12 - from) * 0.58, n * 17)
         let under = min(room.width - 40, max(n * 20, 260))
         // (The model's reading is most likely as long as the word.)
-        let reserve = slot + n * CGFloat(min(max(lead.count, 2), 4))
+        let reserve = slot + n * CGFloat(min(max(lead.count, 2), 5))
         if place.follows || stand.beside == false {
             stand.beside = false
         } else if choices.sight.isEmpty {

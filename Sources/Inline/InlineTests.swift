@@ -235,6 +235,7 @@ private func noteTests(_ check: (@autoclosure () -> Bool, String) -> Void) {
 }
 
 /// What there is to choose, and what the keys do (see InlineChoices).
+@MainActor
 private func choiceTests(_ check: (@autoclosure () -> Bool, String) -> Void) {
     typealias C = InlineChoices
     let all = (0..<40).map { "字\($0)" }
@@ -267,6 +268,7 @@ private func choiceTests(_ check: (@autoclosure () -> Bool, String) -> Void) {
     check(after(make(), "v").reading(3)?.text == "字6" && after(make(), "v").reading(1)?.text == "字0", "choices: a number is what stands by it, 1 the word")
     check(make().reading(6) == nil && make().reading(9) == nil, "choices: a number nothing stands by is nothing")
     check(make(laid: false).reading(6)?.text == "字5", "choices: before they're in sight, by their order")
+    check(make().act(0x36, unseen: true) == .write(C.Reading(text: "字5", source: .rime(5))) && make().act(0x36) == .nothing, "choices: and as they come into it, before they can have been read")
     var seen: [String] = [], through = make()
     seen += through.sight.map(\.text)
     while through.look(1) {
@@ -322,8 +324,50 @@ private func choiceTests(_ check: (@autoclosure () -> Bool, String) -> Void) {
 
     // The caret among the letters: the line shows those, so the first is with the rest
     check(row(make(7, apart: true)) == ["1字0", "2字1", "3字2", "4字3", "5字4"], "choices: with the letters in the line, the first is beside them (got \(row(make(7, apart: true))))")
+    // The keys
+    typealias R = C.Reading
+    check(make().act(Key.down) == .look(1) && make().act(Key.minus) == .look(-1) && make().act(Key.right) == .step(1), "keys: ↓ and = look, → tries")
+    check(make().act(Key.left) == .letters && after(make(), ">").act(Key.left) == .step(-1) && after(make(), "v").act(Key.left) == .step(-1), "keys: ← goes into the letters only from the word as it stood")
+    check(make().act(Key.home) == nil && after(make(), ">").act(Key.home) == .restart, "keys: Home, back to the beginning")
+    check(make(7, ["字0", "新"]).act(Key.tab) == .write(R(text: "新", source: .model)), "keys: Tab, the model's")
+    check(make(7, awaited: true).act(Key.tab) == .nothing && make(7, ["字0"]).act(Key.tab) == .nothing && make().act(Key.tab) == nil, "keys: Tab is never one thing before the answer and another after")
+    check(make().act(0x33) == .write(R(text: "字2", source: .rime(2))) && make().act(0x39) == .nothing && make().act(0x33, pinyin: false) == nil, "keys: figures")
+    check(make(7, apart: true).act(Key.left) == nil && make(7, apart: true).act(Key.down) == .look(1), "keys: among the letters ← and → are the caret's")
+    check(make().act(0x3b) == nil && make().act(0x61) == nil, "keys: marks and letters aren't for choosing")
+    practiceTests(check)
+
     var own = make()
     own.follow(6)
     check(own.word.text == "字6", "choices: a key of the user's own takes the word along")
     check(make(1).sight.isEmpty == false && C(["独"], lead: .rime(0)).after == false, "choices: only one, and there's nothing to look at")
+}
+
+/// The line in Settings to try the keys on: it goes as real typing does.
+@MainActor
+private func practiceTests(_ check: (@autoclosure () -> Bool, String) -> Void) {
+    let place = InlineNotes.Place(end: NSRect(x: 100, y: 40, width: 34, height: 24), lineStart: 100, size: 17, alone: true, room: NSRect(x: -40, y: -80, width: 600, height: 300), edge: 480)
+    var page = InlinePractice(), said: [String?] = []
+    func press(_ keys: Int32...) {
+        for key in keys {
+            _ = page.notes(at: place) { _ in }
+            said.append(page.press(key, ink: .red))
+        }
+    }
+    press(Key.right)
+    check(page.line == "试验" && page.choices.sight.last?.text == "誓言", "practice: → tries the next, and the model's stands last (got \(page.line))")
+    press(Key.down)
+    check(page.line == "试验" && page.choices.row == 1, "practice: ↓ looks further")
+    press(Key.up, Key.up)
+    check(page.line == "实验", "practice: ↑ and ↑ again, the word as it stood")
+    press(0x39)
+    check(page.written == nil && page.line == "实验", "practice: no such number, nothing written")
+    press(Key.left)
+    check(page.caret == 6 && page.line == InlinePractice.letters, "practice: ← goes into the letters")
+    press(Key.right)
+    check(page.caret == nil && page.line == "实验", "practice: and → comes out")
+    press(Key.tab)
+    check(page.written == "誓言", "practice: Tab writes the model's")
+    press(Key.enter)
+    check(page.written == "shiyan", "practice: begun again, return writes the letters")
+    check(said.allSatisfy { $0?.isEmpty == false && $0?.contains("%") == false }, "practice: and it says what each did (got \(said))")
 }

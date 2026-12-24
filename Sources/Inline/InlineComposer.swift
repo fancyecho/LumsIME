@@ -48,7 +48,10 @@ final class InlineComposer {
     /// The page has moved from under the word, when it was last seen to: its colour is off.
     private var moved = false, movedAt = 0.0
     /// The hand rests or is choosing: the other readings stand beside the word.
-    private(set) var settled = false
+    private(set) var settled = false { didSet { if settled, !oldValue { settledAt = CACurrentMediaTime() } } }
+    private var settledAt = 0.0
+    /// They have only just come up: nobody has read them yet.
+    var justSettled: Bool { settled && CACurrentMediaTime() - settledAt < 0.2 }
     private var lastKey = 0.0, gaps: [Double] = [0.15, 0.15, 0.15]
     private var monitor: Any?
 

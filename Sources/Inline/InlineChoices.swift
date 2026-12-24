@@ -201,7 +201,8 @@ struct InlineChoices {
 
     /// What the key `sym` does, or nil if it isn't one for choosing. `keys`: those that pick the first, the
     /// second and so on. `pinyin`: the input is nothing else; in others (v1, cC1+2) figures and signs are part of it.
-    func act(_ sym: Int32, shift: Bool = false, keys: [String] = RimeState.digits, pinyin: Bool = true) -> Act? {
+    /// `unseen`: the others have only just come up, and the key was on its way before they could be read.
+    func act(_ sym: Int32, shift: Bool = false, keys: [String] = RimeState.digits, pinyin: Bool = true, unseen: Bool = false) -> Act? {
         switch sym {
         case Key.down, Key.pageDown: return .look(1)
         case Key.up, Key.pageUp: return .look(-1)
@@ -219,14 +220,14 @@ struct InlineChoices {
         default:
             // A number that none in sight has does nothing: it isn't to write what can't be seen.
             guard pinyin, let key = KeyMap.character(sym), let at = keys.firstIndex(of: key) else { return nil }
-            return reading(at + 1).map(Act.write) ?? .nothing
+            return reading(at + 1, unseen: unseen).map(Act.write) ?? .nothing
         }
     }
 
     /// The reading with this number. Before the others have come into sight, by their order.
-    func reading(_ number: Int) -> Reading? {
+    func reading(_ number: Int, unseen: Bool = false) -> Reading? {
         guard number > 1 else { return number == 1 ? lead : nil }
-        guard !rows.isEmpty else { return own.filter { $0.text != lead.text }.dropFirst(number - 2).first }
+        guard !rows.isEmpty, !unseen else { return own.filter { $0.text != lead.text }.dropFirst(number - 2).first }
         return sight.filter { $0.text != lead.text }.dropFirst(number - 2).first
     }
 

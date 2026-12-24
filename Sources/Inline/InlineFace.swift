@@ -99,7 +99,7 @@ final class InlineFace: Face {
     func key(_ sym: Int32, _ flags: NSEvent.ModifierFlags, _ input: Composition) -> Bool? {
         guard live, let choices = composer.choices, flags.isDisjoint(with: [.command, .control, .option]) else { return nil }
         let typed = input.state.input, pinyin = typed != "v" && typed.allSatisfy { $0 == "'" || $0.isASCII && $0.isLowercase }
-        switch choices.act(sym, shift: flags.contains(.shift), keys: Self.keys(input.state), pinyin: pinyin) {
+        switch choices.act(sym, shift: flags.contains(.shift), keys: Self.keys(input.state), pinyin: pinyin, unseen: composer.justSettled) {
         case nil: return nil
         case .nothing: return true
         case .look(let way): look(way)
