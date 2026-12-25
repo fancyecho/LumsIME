@@ -180,8 +180,8 @@ enum PageLayers {
 
     /// Takes a thin line off the page along `frame`: the one Chromium draws under text being composed,
     /// whatever it's asked for, at the very bottom of the characters' own place and clear of them.
-    /// (A narrow blur several times over: a wide one brings in the characters just above.)
-    static func unlined(_ frame: CGRect) -> [CALayer] { paper(frame, fade: 0.25, soft: 0.1, radii: [1.2, 1.2, 1.5, 1.5, 2, 2]) }
+    /// (A narrow blur many times over: a wide one brings down the tail of a g or a j just above.)
+    static func unlined(_ frame: CGRect) -> [CALayer] { paper(frame, fade: 0.25, soft: 0.1, radii: Array(repeating: 0.8, count: 8)) }
 
     static func ends(_ frame: CGRect, _ fade: CGFloat, far beyond: CGFloat = 24) -> CAGradientLayer {
         let g = CAGradientLayer()

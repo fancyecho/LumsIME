@@ -379,6 +379,10 @@ final class InlineCheck {
             Case(name: "lined", expects: .inline, beside: true) {
                 WebField("<div id=e contenteditable style='outline:0;font:15px/22px -apple-system'>昨晚的</div><div style='position:absolute;left:69px;top:45px;width:30px;height:1px;background:#1a1a19'></div><script>\(edit)</script>", lined: true)
             },
+            // And with a letter that reaches down to it (in the picture of the last key: 月g).
+            Case(name: "lined-letters", expects: .inline, keys: "yueg") {
+                WebField("<div id=e contenteditable style='outline:0;font:15px/22px -apple-system'>昨晚的</div><div style='position:absolute;left:69px;top:45px;width:24px;height:1px;background:#1a1a19'></div><script>\(edit)</script>", lined: true)
+            },
             // An editor that paints its own page and keeps the real field out of sight.
             web("web-hidden-off", "<canvas width=500 height=80 style='background:#eee'></canvas><textarea id=e style='position:fixed;left:-5000px;top:0;width:300px'></textarea><script>\(box)</script>", expects: .bar),
             Case(name: "liar-caret-only", expects: .inline) { LiarField(.caretOnly) },

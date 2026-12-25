@@ -160,11 +160,11 @@ struct InlineNotes: Equatable {
             (0..<per).map { c in row.enumerated().filter { $0.offset % per == c }.map { width($0.element) }.max() ?? 0 }
         }
 
-        // Beside the word, up to where the field ends. Not knowing where that is, about half of what's left
-        // of the window: a field ends well before it more often than not.
+        // Beside the word, up to where the field ends. Not knowing where that is, half of what's left of the
+        // window at most: a field ends well before it more often than not, with a button at its end.
         stand.from = max(stand.from, end.maxX + size * (big ? 0.62 : 1.3))
         let from = stand.from, known = place.edge.map { min($0, room.maxX - 12) }
-        let beside = big ? room.maxX - 12 - from : known.map { min($0 - from, n * 24) } ?? min((room.maxX - 12 - from) * 0.58, n * 17)
+        let beside = big ? room.maxX - 12 - from : known.map { min($0 - from, n * 24) } ?? min((room.maxX - 12 - from) * 0.5, n * 15.5)
         let under = min(room.width - 40, max(n * 20, 260))
         // (The model's reading is most likely as long as the word.)
         let reserve = slot + n * CGFloat(min(max(lead.count, 2), 5))
