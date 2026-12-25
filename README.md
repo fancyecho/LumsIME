@@ -27,7 +27,7 @@ Luma 基于 [librime](https://github.com/rime/librime) 引擎与 [雾凇拼音 r
 
 选中的词下面有一小片亮起的玻璃，跟着选中项滑动；按 Shift 切换中 / 英时，它在「中」与「A」之间滑过。
 
-**描红**（在输入法菜单或「设置 → 外观 → 样式」里切换，默认仍是候选栏）：没有框。字先用朱墨写在你正写的这一行里，用的就是那里的字体；空格一按，墨从左往右压过去，变成黑字。正在打的那个字淡一些，表示还可能变；手停下来，别的读法才像小注一样出现在旁边：先列最可能的几个，每个都写全，不出输入框。长句只写不一样的那几个字。AI 的读法用另一种墨写。墨色可选朱或蓝。
+**描红**（在输入法菜单或「设置 → 外观 → 样式」里切换，默认仍是候选栏）：没有框。字先用朱墨写在你正写的这一行里，用的就是那里的字体；空格一按，墨从左往右压过去，变成黑字。正在打的那个字淡一些，表示还可能变；手停下来，别的读法才像小注一样出现在旁边：先列最可能的几个，每个都写全；这一行放不下时，排到下面。长句只写不一样的那几个字。AI 的读法用另一种墨写。墨色可选朱或蓝。
 
 | 浅色 | 深色 |
 |---|---|
@@ -252,7 +252,7 @@ A small patch of brighter glass marks the chosen word and glides along with it; 
 
 Candidates run **across** or **down**, at four **text sizes** (15, 18, 21 and 24 points; the whole bar scales with its words). At the top of Settings → Appearance is a real bar, on a light page and a dark one at once, so every change shows as you make it.
 
-**In the line** (描红; switch in the input menu or Settings → Appearance → Style; the candidate bar stays the default): no bar at all. The word stands in the line you're writing, in its own typeface, in red; Space runs the ink over it and it's black. The character being typed is paler, because it may still change; when your hand rests, the other readings appear beside it like notes: the likeliest few, each whole and inside the field. Of a long sentence only what differs is written out. AI readings are in the other ink. Red or blue ink.
+**In the line** (描红; switch in the input menu or Settings → Appearance → Style; the candidate bar stays the default): no bar at all. The word stands in the line you're writing, in its own typeface, in red; Space runs the ink over it and it's black. The character being typed is paler, because it may still change; when your hand rests, the other readings appear beside it like notes: the likeliest few, each whole, or below the line where there's no room left on it. Of a long sentence only what differs is written out. AI readings are in the other ink. Red or blue ink.
 
 Its keys go by three rules: the red word is what Space writes; the numbers beside it are the ones you can see, from 2 on, AI's last; ↓ ↑ only look, → ← change the word.
 
@@ -317,7 +317,7 @@ System Settings → Keyboard → Text Input → Edit… → ＋ (bottom left) �
 
 The input menu keeps the everyday items (**样式 Style**, **智能纠错 Typo Correction**, **AI 辅助 AI Assist**, **设置… Settings…**, **重新载入词库 Reload Dictionaries** and **检查更新… Check for Updates…**); everything else, appearance, input, AI and privacy (including the per-app exclusion list), lives in the **Settings** window, in Chinese or English to match the system.
 
-Under Settings → Input you can set the **candidates per page**, turn off **Chinese punctuation**, and pick **apps that start in English** (a terminal, say: new fields there begin in English). Moving into a field that isn't in the same mode as the last one flashes 中 / A at the caret. Settings → Tips lists every key and what the marks on candidates mean. When a mistake in a config file keeps the dictionaries from loading, Luma says so, and the menu shows Dictionaries Failed to Load · Open Config Folder.
+Under Settings → Input you can set the **candidates per page**, turn off **Chinese punctuation**, and pick **apps that start in English** (a terminal, say: new fields there begin in English). Moving into a field that isn't in the same mode as the last one flashes 中 / A at the caret. Settings → How To lists every key and what the marks on candidates mean. When a mistake in a config file keeps the dictionaries from loading, Luma says so, and the menu shows Dictionaries Failed to Load · Open Config Folder.
 
 ### Customize
 
