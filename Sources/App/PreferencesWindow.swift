@@ -14,6 +14,8 @@ final class PreferencesStore {
     var ink: LumaInk = LumaSettings.ink
     var barApps: [String] = InlineApps.shared.barApps
     var glass: LumaGlass = LumaSettings.glass
+    var hour: LumaHour = LumaSettings.hour
+    var timeZone: String? = LumaSettings.timeZone
     var glow: LumaGlow = LumaSettings.glow
     var layout: LumaLayout = LumaSettings.layout
     var textSize: LumaTextSize = LumaSettings.textSize
@@ -75,6 +77,8 @@ final class PreferencesStore {
         ink = LumaSettings.ink
         barApps = InlineApps.shared.barApps
         glass = LumaSettings.glass
+        hour = LumaSettings.hour
+        timeZone = LumaSettings.timeZone
         glow = LumaSettings.glow
         layout = LumaSettings.layout
         textSize = LumaSettings.textSize
@@ -123,6 +127,16 @@ final class PreferencesStore {
     func setGlass(_ value: LumaGlass) {
         glass = value
         CandidatePanel.shared.setGlass(value)
+    }
+
+    func setHour(_ value: LumaHour) {
+        hour = value
+        CandidatePanel.shared.setHour(value)
+    }
+
+    func setTimeZone(_ value: String?) {
+        timeZone = value
+        CandidatePanel.shared.setTimeZone(value)
     }
 
     func setGlow(_ value: LumaGlow) {
@@ -437,7 +451,8 @@ private struct AppearanceTab: View {
             } else {
                 Section {
                     Fold(title: L10n.t("prefs.section.motion", fallback: "点缀"),
-                         detail: L10n.t("prefs.section.motion.desc", fallback: "光效、小猫、光点和彩蛋。"), open: $showsTouches)
+                         detail: store.glass == .sunrise ? L10n.t("prefs.section.motion.sunrise", fallback: "光点和彩蛋。")
+                             : L10n.t("prefs.section.motion.desc", fallback: "光效、小猫、光点和彩蛋。"), open: $showsTouches)
                     if showsTouches { touches }
                 }
             }
@@ -469,15 +484,21 @@ private struct AppearanceTab: View {
             ForEach(LumaTextSize.allCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
-        if LumaGlass.liquidWorks {
-            Picker(selection: Binding(get: { store.glass }, set: { store.setGlass($0) })) {
-                ForEach(LumaGlass.allCases) { Text($0.title).tag($0) }
+        Picker(selection: Binding(get: { store.glass }, set: { store.setGlass($0) })) {
+            ForEach(LumaGlass.offered) { Text($0.title).tag($0) }
+        } label: {
+            Text(L10n.t("prefs.glass", fallback: "玻璃"))
+            Text(glassNote)
+        }
+        .pickerStyle(.segmented)
+        if store.glass == .sunrise {
+            Picker(selection: Binding(get: { store.hour }, set: { store.setHour($0) })) {
+                ForEach(LumaHour.allCases) { Text($0.title).tag($0) }
             } label: {
-                Text(L10n.t("prefs.glass", fallback: "玻璃"))
-                Text(store.glass == .liquid ? L10n.t("prefs.glass.liquid.desc", fallback: "通透，边缘会折射背后的画面。")
-                     : L10n.t("prefs.glass.frosted.desc", fallback: "把背后的内容完全揉匀，字最清楚。"))
+                Text(L10n.t("prefs.hour", fallback: "光线"))
+                Text(L10n.t("prefs.hour.desc", fallback: "清晨、白天、黄昏、夜里各是一种光，跟着时间换，也可以只留一种。"))
             }
-            .pickerStyle(.segmented)
+            if store.hour == .auto { TimeZoneRow(store: store) }
         }
         Toggle(isOn: Binding(get: { store.showPinyin }, set: { store.setShowPinyin($0) })) {
             Text(L10n.t("prefs.show_pinyin", fallback: "显示拼音"))
@@ -487,20 +508,22 @@ private struct AppearanceTab: View {
 
     /// What it does without: light, the cat, and the flourishes. All of it plays on the bar.
     @ViewBuilder private var touches: some View {
-        Picker(selection: Binding(get: { store.glow }, set: { store.setGlow($0) })) {
-            ForEach(LumaGlow.allCases) { Text($0.title).tag($0) }
-        } label: {
-            Text(L10n.t("prefs.glow", fallback: "光效"))
-            Text(glowNote)
+        if store.glass != .sunrise {  // (which has a light of its own, and no corner for a cat)
+            Picker(selection: Binding(get: { store.glow }, set: { store.setGlow($0) })) {
+                ForEach(LumaGlow.allCases) { Text($0.title).tag($0) }
+            } label: {
+                Text(L10n.t("prefs.glow", fallback: "光效"))
+                Text(glowNote)
+            }
+            .pickerStyle(.segmented)
+            Picker(selection: Binding(get: { store.cat }, set: { store.setCat($0) })) {
+                ForEach(LumaCat.allCases) { Text($0.title).tag($0) }
+            } label: {
+                Text(L10n.t("prefs.cat", fallback: "小猫"))
+                Text(L10n.t("prefs.cat.desc", fallback: "从候选栏右下角探头。"))
+            }
+            .pickerStyle(.segmented)
         }
-        .pickerStyle(.segmented)
-        Picker(selection: Binding(get: { store.cat }, set: { store.setCat($0) })) {
-            ForEach(LumaCat.allCases) { Text($0.title).tag($0) }
-        } label: {
-            Text(L10n.t("prefs.cat", fallback: "小猫"))
-            Text(L10n.t("prefs.cat.desc", fallback: "从候选栏右下角探头。"))
-        }
-        .pickerStyle(.segmented)
         Toggle(isOn: Binding(get: { store.landingLight }, set: { store.setLandingLight($0) })) {
             Text(L10n.t("prefs.landing_light", fallback: "上屏光点"))
             Text(L10n.t("prefs.landing_light.desc", fallback: "选好的词化作一点光，飞到光标处。"))
@@ -508,6 +531,14 @@ private struct AppearanceTab: View {
         Toggle(isOn: Binding(get: { store.moments }, set: { store.setMoments($0) })) {
             Text(L10n.t("prefs.moments", fallback: "彩蛋"))
             Text(L10n.t("prefs.moments.desc", fallback: "写下「生日快乐」「晚安」时，光标旁会有一个小动画。每种每天最多一次。"))
+        }
+    }
+
+    private var glassNote: String {
+        switch store.glass {
+        case .liquid: return L10n.t("prefs.glass.liquid.desc", fallback: "通透，边缘会折射背后的画面。")
+        case .frosted: return L10n.t("prefs.glass.frosted.desc", fallback: "把背后的内容完全揉匀，字最清楚。")
+        case .sunrise: return L10n.t("prefs.glass.sunrise.desc", fallback: "玻璃里是雾中的海面，太阳停在选中的词旁边。")
         }
     }
 

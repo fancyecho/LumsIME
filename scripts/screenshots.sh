@@ -38,6 +38,11 @@ shoot glow-flow-dark --appearance dark --glow flow --flow-at 2.5 --layout horizo
 shoot glow-flow-light --appearance light --glow flow --flow-at 2.5 --layout horizontal
 # Vertical candidate layout
 shoot vertical-dark --appearance dark --layout vertical --glow flow --flow-at 2.5 --cat always
+# 日出, off screen
+SHEET=$(mktemp -d)
+$BIN --bar-sheet $SHEET --only dawn-light,dusk-dark,night-dark >/dev/null 2>&1
+for pair in dawn:light dusk:dark night:dark; do sips -c 260 1320 --cropOffset 10 0 $SHEET/${pair/:/-}.png --out $OUT/sunrise-${pair%:*}.png >/dev/null; done
+rm -rf $SHEET
 # 描红, typed into real text fields off screen
 INLINE=$(mktemp -d)
 $BIN --inline-check $INLINE --only text-end,text-dark --style inline --ink red >/dev/null 2>&1

@@ -192,6 +192,20 @@
 "prefs.glass" = "Glass";
 "prefs.glass.liquid.desc" = "Clear, bending what is behind it at the edge.";
 "prefs.glass.frosted.desc" = "Smooths away everything behind it, for the clearest words.";
+"glass.sunrise" = "Sunrise";
+"prefs.glass.sunrise.desc" = "A sea in haze inside the glass, with the sun beside the chosen word.";
+"prefs.hour" = "Light";
+"prefs.hour.desc" = "Dawn, day, dusk and night each have their own light. It follows the clock, or stays on the one you like.";
+"prefs.zone" = "Time zone";
+"prefs.zone.desc" = "The time is %@ and the light is %@. Adjusts for daylight saving time.";
+"prefs.zone.system" = "Same as the Mac";
+"prefs.zone.search" = "Search for a city";
+"prefs.zone.none" = "Nothing found";
+"hour.auto" = "By the Clock";
+"hour.dawn" = "Dawn";
+"hour.day" = "Day";
+"hour.dusk" = "Dusk";
+"hour.night" = "Night";
 
 "prefs.style" = "Style";
 "style.bar" = "Candidate bar";
@@ -225,6 +239,7 @@
 "tips.inline.rest" = "Pause, and the likeliest other readings appear";
 "tips.inline.line" = "On a ground that can't take colour, a thin line under the word instead";
 "prefs.section.motion.desc" = "Glow, the cat, the light and the little moments.";
+"prefs.section.motion.sunrise" = "The light and the little moments.";
 "prefs.apps.elsewhere" = "%d more not on this Mac";
 
 /* 描红: how it goes, and a word to try it on */

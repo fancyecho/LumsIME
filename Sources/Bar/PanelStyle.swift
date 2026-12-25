@@ -19,7 +19,8 @@ enum LumaLayout: String, CaseIterable, Identifiable {
 enum LumaGlass: String, CaseIterable, Identifiable {
     /// Frosted is the one it comes with: its edge and its words hold on any page. Liquid, on a flat
     /// dark one, has nothing to bend but its own rim, which comes out as two bright rules.
-    case frosted, liquid
+    /// Sunrise has a picture in it (see Harbour).
+    case frosted, sunrise, liquid
 
     var id: String { rawValue }
 
@@ -27,8 +28,12 @@ enum LumaGlass: String, CaseIterable, Identifiable {
         switch self {
         case .liquid: return L10n.t("glass.liquid", fallback: "液态")
         case .frosted: return L10n.t("glass.frosted", fallback: "磨砂")
+        case .sunrise: return L10n.t("glass.sunrise", fallback: "日出")
         }
     }
+
+    /// Those to be had on this system.
+    static let offered = allCases.filter { $0 != .liquid || liquidWorks }
 
     /// Whether this system has the glass that liquid needs (see SystemGlass).
     static let liquidWorks: Bool = {
@@ -115,24 +120,32 @@ private struct BrightEffectsReader: ViewModifier {
 /// `Ink` to fill, and `.dim` draws it again by how far each piece falls short of full strength.
 /// `.neutral` is `.ink` for the step that takes the colour out of the glass under the text, where a
 /// fading glyph counts as more solid than it looks (see RevisedWord). `.light` lies over the
-/// finished ink, for light that must not change what colour the ink takes.
-enum Pass { case frame, ink, neutral, dim, light }
+/// finished ink, for light that must not change what colour the ink takes. `.tint` draws only the text
+/// that 日出 colours after the ink has settled between black and white (see HarbourTint).
+enum Pass { case frame, ink, neutral, dim, light, tint }
 
 extension Pass {
     /// Text that takes the ink at `strength`, 0 to 1.
-    func ink(_ strength: Double) -> Color {
+    func ink(_ strength: Double, _ style: LumenStyle) -> Color {
         switch self {
-        case .frame, .light: .clear
-        case .ink, .neutral: .white
-        case .dim: .white.opacity(1 - strength)
+        case .frame, .light, .tint: .clear
+        case .ink, .neutral: style.mould
+        case .dim: style.mould.opacity(1 - strength)
         }
     }
 
     /// The same, as a colour that never changes with `strength` and an opacity that does: for
     /// text whose ink animates, so each frame only changes a layer's opacity rather than drawing
     /// the glyphs again.
-    func inkColor() -> Color { self == .dim ? .white : ink(1) }
+    func inkColor(_ style: LumenStyle) -> Color { self == .dim ? style.mould : ink(1, style) }
     func inkOpacity(_ strength: Double) -> Double { self == .dim ? 1 - strength : 1 }
+
+    /// Luma's own marks, in a colour that says so: what the model wrote or came to, a corrected syllable, a
+    /// wait. On plain glass the accent, laid down as it is; on 日出 ink like the rest, tinted after (see HarbourTint).
+    func mark(_ style: LumenStyle) -> Color {
+        if style.harbour { return self == .tint ? style.mould : ink(1, style) }
+        return self == .frame ? style.accent : .clear
+    }
 }
 
 /// Whether 流光 is moving: only while the panel is up and settled on screen, and never under Reduce Motion or Reduce
@@ -202,20 +215,32 @@ struct LumenStyle {
         EdgeInsets(top: pt(top), leading: pt(leading), bottom: pt(bottom), trailing: pt(trailing))
     }
 
-    var radius: CGFloat { pt(15) }
-    var outerPadding: EdgeInsets { insets(10, 6, 6, 6) }
+    var radius: CGFloat { harbour ? 16 * brush : pt(15) }
+    /// (Under 日出's words lies the water.)
+    var outerPadding: EdgeInsets { harbour ? insets(8, 10.5, 17.5, 6) : insets(10, 6, 6, 6) }
     /// Without the pinyin line the candidates sit evenly in the glass.
-    var barePadding: EdgeInsets { insets(6, 6, 6, 6) }
-    var headerInset: CGFloat { pt(9) }
+    var barePadding: EdgeInsets { harbour ? insets(6.5, 10.5, 17.5, 6) : insets(6, 6, 6, 6) }
+    /// The card's, with a foot (its arrows, the cat) or without.
+    func cardPadding(header: Bool, foot: Bool) -> EdgeInsets {
+        insets(header ? 10 : 7, 6, harbour ? (foot ? 4 : 27) : 7, 6)
+    }
+    var headerInset: CGFloat { harbour ? pt(4) : pt(9) }
     var headerSpacing: CGFloat { pt(3) }
-    var cellPadding: EdgeInsets { insets(5, 9, 6, 9) }
-    var verticalCellPadding: EdgeInsets { insets(5, 10, 5, 14) }
-    var labelGap: CGFloat { pt(5) }
-    /// Every word's size: the one under the lens, the one Space takes, is magnified (see Magnify).
-    var wordFont: Font { .system(size: 15 * scale, weight: liquid ? .medium : .regular) }
-    var labelFont: Font { .system(size: 9 * scale, weight: .medium) }
+    var cellPadding: EdgeInsets { harbour ? insets(2, 0, 2, 10) : insets(5, 9, 6, 9) }
+    var verticalCellPadding: EdgeInsets { harbour ? insets(5, 6, 5, 14) : insets(5, 10, 5, 14) }
+    var labelGap: CGFloat { harbour ? pt(4) : pt(5) }
+    /// 日出's numbers all take the room the sun needs behind one of them.
+    var numberWidth: CGFloat { pt(16) }
+    /// Every word's size: the one under the lens, the one Space takes, is magnified (see Magnify). In 日出
+    /// it's set heavier instead, in the same room: every Chinese character is as wide at any weight. (Both are
+    /// a step lighter than elsewhere: heavy strokes sat on the picture like a lid.)
+    func wordFont(chosen: Bool) -> Font { .system(size: 15 * scale, weight: harbour ? (chosen ? .regular : .light) : liquid ? .medium : .regular) }
+    var labelFont: Font { harbour ? .system(size: 8.6 * scale) : .system(size: 9 * scale, weight: .medium) }
     var commentFont: Font { .system(size: 11 * scale) }
-    var headerFont: Font { .system(size: 10 * scale, weight: .medium) }
+    var headerFont: Font { .system(size: 10 * scale, weight: harbour ? .regular : .medium) }
+    /// What the ink's letters are cut out in. Only their shape counts, but the system draws white letters
+    /// thicker than black ones, and 日出 wants them thin.
+    var mould: Color { harbour ? .black : .white }
     let headerTracking: CGFloat = 0.8
 
     /// How strongly each kind of text takes the ink, 0 to 1 (the chosen word takes it in full).
@@ -228,10 +253,15 @@ struct LumenStyle {
     /// holds on light and dark alike, wherever Luma draws them.
     static let accent = Color(hex: 0x5B7BFF)
     var accent: Color { Self.accent }
+    /// The model's words on 日出, whose pictures are too full of colour for one that holds on all of them: a
+    /// deep one over the light pictures and a pale one over the dark (see HarbourTint).
+    let tintDeep = Color(hex: 0x2540C4), tintPale = Color(hex: 0xB9C8FF)
 
     /// The brightness of the glass at which the ink turns from white to black, and how sharply.
     /// (Liquid glass's ink reads a light meter instead of the glass, on a scale of its own: a dark page
     /// full of text comes to 0.31 on it and a white one to 0.51. See Ink.)
+    /// (日出's ink has steps of its own: where its words stand, its light pictures are nowhere darker than 0.67
+    /// and its dark ones nowhere lighter than 0.47, and it turns between the two.)
     var inkPivot: Double { liquid ? 0.42 : 0.58 }
     var inkGain: Double { liquid ? 40 : 12 }
     /// How strongly the shadow under the ink burns (lower burns more).
@@ -264,8 +294,17 @@ struct LumenStyle {
     let liquidGlow: Double = 0.7
     /// The darkest liquid glass gets: on a dark page, still glass and not a hole in it.
     let liquidFloor: Double = 0.17
+    /// For 日出, the first of these carried on until a light page is white and a dark one black, for its
+    /// pictures to go by (see HarbourPlate): even a white one crowded with black print, which the blur makes 0.42
+    /// where a dark one full of light print is 0.31.
+    let harbourTone: [(mode: BlendMode, level: Double, share: Double)] = [
+        (.saturation, 0.5, 1), (.colorBurn, 0.68, 0.85), (.colorDodge, 0.62, 1), (.colorBurn, 0.84, 1), (.colorDodge, 0.61, 1),
+    ]
     /// Liquid glass, not frosted: chosen, and there to be had.
     let liquid: Bool
+    /// 日出, and in which light.
+    let harbour: Bool
+    let hour: LumaHour
     /// A plain opaque plate instead of glass (Reduce Transparency, Increase Contrast).
     let solid: Bool
     /// A clearly visible edge on the panel and the selection (Increase Contrast, Show Borders).
@@ -298,10 +337,14 @@ struct LumenStyle {
     var softTint: Color { dark ? moonTint : sunTint }
     var lensTint: Color { dark ? Color(hex: 0xC4DCFF) : Color(hex: 0xF5BE38) }
 
-    init(dark: Bool, access: PanelAccessibility = .init(), effect: LumaGlow = .off, size: LumaTextSize = .regular, glass: LumaGlass = .frosted) {
+    init(dark: Bool, access: PanelAccessibility = .init(), effect: LumaGlow = .off, size: LumaTextSize = .regular, glass: LumaGlass = .frosted,
+         hour: LumaHour = .auto) {
         self.dark = dark
         scale = size.scale
-        self.effect = effect
+        harbour = glass == .sunrise
+        self.hour = hour.light()
+        // (日出 has a light of its own.)
+        self.effect = harbour ? .off : effect
         border = access.increaseContrast || access.showBorders
         bloom = !access.reduceBrightEffects
         solid = access.increaseContrast || access.reduceTransparency
@@ -309,11 +352,12 @@ struct LumenStyle {
         // Only a soft light marks the chosen word, so the others step back a little to let it lead.
         let firm = access.increaseContrast
         // On liquid glass faint ink is lost in what comes through; there size and weight tell them apart.
-        word = firm ? 0.95 : liquid ? 0.94 : 0.74
-        label = firm ? 0.8 : liquid ? 0.78 : 0.55
+        // So it is over a picture.
+        word = firm ? 0.95 : harbour ? 0.88 : liquid ? 0.94 : 0.74
+        label = firm ? 0.8 : harbour ? 0.66 : liquid ? 0.78 : 0.55
         labelSelected = firm ? 0.9 : liquid ? 0.9 : 0.72
         headerLead = firm ? 1 : 0.9
-        headerRest = firm ? 0.8 : 0.5
+        headerRest = firm ? 0.8 : harbour ? 0.72 : 0.5
     }
 }
 

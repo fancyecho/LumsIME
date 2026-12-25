@@ -10,11 +10,11 @@ struct PanelPreview: View {
 
     /// What the preview follows.
     private struct Look: Equatable {
-        let glass: LumaGlass, glow: LumaGlow, layout: LumaLayout, size: LumaTextSize, pinyin: Bool, cat: LumaCat
+        let glass: LumaGlass, hour: LumaHour, zone: String?, glow: LumaGlow, layout: LumaLayout, size: LumaTextSize, pinyin: Bool, cat: LumaCat
     }
 
     private var look: Look {
-        Look(glass: store.glass, glow: store.glow, layout: store.layout, size: store.textSize, pinyin: store.showPinyin, cat: store.cat)
+        Look(glass: store.glass, hour: store.hour, zone: store.timeZone, glow: store.glow, layout: store.layout, size: store.textSize, pinyin: store.showPinyin, cat: store.cat)
     }
 
     /// Something for the glass to lie on.
@@ -29,8 +29,8 @@ struct PanelPreview: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .onChange(of: look, initial: true) { old, new in
-            for model in [light, dark] { model.show(glass: new.glass, glow: new.glow, layout: new.layout, size: new.size, pinyin: new.pinyin, cat: new.cat) }
-            if new.cat == .thinking && old.cat != .thinking { think() }
+            for model in [light, dark] { show(new, on: model) }
+            if light.cat == .thinking && old.cat != .thinking { think() }
         }
         .onDisappear { thought?.cancel() }
     }
@@ -46,6 +46,17 @@ struct PanelPreview: View {
         .clipped()
         .environment(\.colorScheme, scheme)
         .environment(\.glassInWindow, true)
+    }
+
+    private func show(_ look: Look, on model: PanelModel) {
+        (model.glass, model.hour, model.glow) = (look.glass, look.hour.light(), look.glow)
+        (model.vertical, model.textSize, model.showPinyin) = (look.layout == .vertical, look.size, look.pinyin)
+        model.catChoice = look.cat
+        model.catRise = model.cat == .always ? 1 : 0
+        let words = model.vertical ? ["月光", "越广", "月"] : ["月光", "越广", "月", "越"]
+        model.candidates = words.enumerated().map { RimeCandidateItem(text: $1, comment: "", label: String($0 + 1)) }
+        model.highlighted = min(model.highlighted, words.count - 1)
+        model.header = PinyinHeader.make(preedit: "yue guang", candidate: words[model.highlighted])
     }
 
     /// Plays a moment of thinking, for the cat that only shows then.
@@ -99,19 +110,5 @@ extension PanelModel {
             model.header = PinyinHeader.make(preedit: "yue guang", candidate: model.candidates[index].text)
         }
         return model
-    }
-
-    fileprivate func show(glass: LumaGlass, glow: LumaGlow, layout: LumaLayout, size: LumaTextSize, pinyin: Bool, cat: LumaCat) {
-        self.glass = glass
-        self.glow = glow
-        vertical = layout == .vertical
-        textSize = size
-        showPinyin = pinyin
-        self.cat = cat
-        catRise = cat == .always ? 1 : 0
-        let words = vertical ? ["月光", "越广", "月"] : ["月光", "越广", "月", "越"]
-        candidates = words.enumerated().map { RimeCandidateItem(text: $1, comment: "", label: String($0 + 1)) }
-        highlighted = min(highlighted, words.count - 1)
-        header = PinyinHeader.make(preedit: "yue guang", candidate: words[highlighted])
     }
 }

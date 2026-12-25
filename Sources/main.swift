@@ -103,6 +103,19 @@ if let dir = LumaSettings.argument("--inline-check") {
     withExtendedLifetime(check) { app.run() }
 }
 
+if CommandLine.arguments.contains("--harbour-times") {
+    MainActor.assumeIsolated { timeHarbour() }
+    exit(0)
+}
+
+if let dir = LumaSettings.argument("--bar-sheet") {
+    // Photographs the candidate bar over light and dark pages, off screen.
+    app.setActivationPolicy(.prohibited)
+    let sheet = MainActor.assumeIsolated { BarSheet(folder: dir, only: LumaSettings.argument("--only")) }
+    DispatchQueue.main.async { MainActor.assumeIsolated { sheet.run() } }
+    withExtendedLifetime(sheet) { app.run() }
+}
+
 if let which = LumaSettings.argument("--preview-notice") {
     // Shows a floating notice (grammar or deploy), to see how it looks. The grammar one is live:
     // its buttons answer for real.

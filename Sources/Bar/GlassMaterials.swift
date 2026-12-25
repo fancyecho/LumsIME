@@ -9,6 +9,8 @@ import SwiftUI
 /// take its brightness, turn it over, and stretch the middle until only black and white are left.
 struct Ink<Content: View>: View {
     let style: LumenStyle
+    /// Whether any of it is one of Luma's own marks (see Pass.mark), which take a step more on 日出.
+    var marked = true
     /// The text, as a solid shape (`.ink`) and by its faintness (`.dim`).
     @ViewBuilder let content: (Pass) -> Content
 
@@ -16,9 +18,12 @@ struct Ink<Content: View>: View {
         let _ = FrameProbe.count("ink")
         let pivot = style.inkPivot, gain = style.inkGain
         ZStack {
-            Rectangle().fill(Color(white: style.inkShadow))
-                .mask { content(.ink).blur(radius: style.inkShadowBlur).offset(y: 0.75) }
-                .blendMode(.colorBurn)
+            // (On 日出 it only made the strokes thicker: its pictures are plainly light or dark as they are.)
+            if !style.harbour {
+                Rectangle().fill(Color(white: style.inkShadow))
+                    .mask { content(.ink).blur(radius: style.inkShadowBlur).offset(y: 0.75) }
+                    .blendMode(.colorBurn)
+            }
             if style.liquid {
                 // Liquid glass keeps the page's detail, so what is right under a stroke can be light
                 // at one end and dark at the other. The ink goes by a light meter instead: the
@@ -28,9 +33,22 @@ struct Ink<Content: View>: View {
             }
             Rectangle().fill(Color(white: 0.5)).mask { content(.neutral) }.blendMode(.saturation)
             layer(.white, .difference)
-            layer(Color(white: pivot + 0.5 / gain), .plusDarker)
-            layer(Color(white: 1 - 1 / gain), .colorDodge)
-            Rectangle().fill(Color(white: pivot)).mask { content(.dim) }
+            if style.harbour {
+                // The pictures leave a wide gap between light and dark, so the middle can be stretched gently, by the two
+                // steps that keep a stroke's edge truest on both: half covered, half ink. (Others made the same letters a
+                // size bolder on a light sky than on a dark one, and those below look bitten on any.)
+                layer(Color(white: 0.42), .colorDodge)
+                layer(Color(white: 0.58), .colorBurn)
+                // No painter's darkest dark is black: the ink is the picture's own deep colour, or its palest.
+                let light = HarbourLight.of(style.hour)
+                HarbourTint(deep: light.ink.color, pale: light.foam.color) { content(.ink) }
+                Rectangle().fill(light.faint.color).mask { content(.dim) }
+                if marked { HarbourTint(deep: style.tintDeep, pale: style.tintPale) { content(.tint) } }
+            } else {
+                layer(Color(white: pivot + 0.5 / gain), .plusDarker)
+                layer(Color(white: 1 - 1 / gain), .colorDodge)
+                Rectangle().fill(Color(white: pivot)).mask { content(.dim) }
+            }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -38,6 +56,18 @@ struct Ink<Content: View>: View {
 
     private func layer(_ color: Color, _ mode: BlendMode) -> some View {
         Rectangle().fill(color).mask { content(.ink) }.blendMode(mode)
+    }
+}
+
+/// Colour for text whose ink has already turned black or white: what is white goes `pale` and what is
+/// black `deep`, each in one step that leaves the other alone.
+struct HarbourTint<Content: View>: View {
+    let deep, pale: Color
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Rectangle().fill(pale).mask { content() }.blendMode(.darken)
+        Rectangle().fill(deep).mask { content() }.blendMode(.lighten)
     }
 }
 
@@ -147,12 +177,18 @@ struct Lens: View {
 struct HoverHighlight: View {
     let size: CGSize
     let radius: CGFloat
+    let style: LumenStyle
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack {
-            shape.fill(Color.white.opacity(0.08)).blendMode(.plusLighter)
-            shape.fill(Color(white: 0.96)).blendMode(.multiply)
+            if style.harbour {
+                // A patch of the haze clears; a plate with edges has no place in a sky.
+                Capsule().fill(Color.white.opacity(0.13)).padding(.trailing, style.cellPadding.trailing).blur(radius: 7 * style.brush).blendMode(.plusLighter)
+            } else {
+                shape.fill(Color.white.opacity(0.08)).blendMode(.plusLighter)
+                shape.fill(Color(white: 0.96)).blendMode(.multiply)
+            }
         }
         .frame(width: size.width, height: size.height)
         .allowsHitTesting(false)
@@ -175,10 +211,17 @@ struct GlassPlate: View {
     /// The drop shadow's strength. It needs nothing from the page, so a window just shown would
     /// draw it before the glass; brought in after the glass instead, it never leads.
     var shadowLevel: Double = 1
+    /// For 日出: what the plate is for, where its sun stands, and what the sun travels by.
+    var kind: Harbour.Kind = .chip
+    var sun: CGPoint?
+    var moveToken = 0
+    var glide: Animation?
 
     var body: some View {
         let _ = FrameProbe.count("plate")
-        if style.effect == .flow {
+        if style.harbour {
+            HarbourPlate(style: style, radius: radius, kind: kind, sun: sun, moveToken: moveToken, glide: glide, shadowLevel: shadowLevel)
+        } else if style.effect == .flow {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: motion.paused)) { context in
                 plate(time: motion.time(context.date))
             }

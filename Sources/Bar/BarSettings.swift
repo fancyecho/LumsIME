@@ -39,13 +39,22 @@ extension LumaSettings {
         }
     }
 
-    /// The panel's glass. `--glass liquid|frosted` overrides it (for screenshots).
+    /// The panel's glass. `--glass frosted|sunrise|liquid` overrides it (for screenshots).
     static var glass: LumaGlass {
         get {
             if let arg = argument("--glass"), let glass = LumaGlass(rawValue: arg) { return glass }
             return UserDefaults.standard.string(forKey: "glass").flatMap(LumaGlass.init) ?? .frosted
         }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "glass") }
+    }
+
+    /// 日出's light: the time of day's, unless one is kept. `--hour dawn|day|dusk|night` overrides it.
+    static var hour: LumaHour {
+        get {
+            if let arg = argument("--hour"), let hour = LumaHour(rawValue: arg) { return hour }
+            return UserDefaults.standard.string(forKey: "hour").flatMap(LumaHour.init) ?? .auto
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "hour") }
     }
 
     /// 候选字号. `--size small|regular|large|huge` overrides it (for screenshots).

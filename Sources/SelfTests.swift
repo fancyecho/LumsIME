@@ -327,17 +327,86 @@ func runUnitTests() {
     check(!opaque.liquid && opaque.solid && opaque.inkPivot == 0.58, "glass: Reduce Transparency gives a plain plate and its ink")
     check(!LumenStyle(dark: true, access: PanelAccessibility(increaseContrast: true)).liquid, "glass: Increase Contrast too")
 
+    // 16ab-3. 日出: which light it is, room for its sun and its water, and pictures light and dark enough for
+    // the ink to tell them apart wherever words can stand
+    check([4, 5, 8, 9, 15, 16, 19, 20].map { LumaHour.at(hour: $0) } == [.night, .dawn, .dawn, .day, .day, .dusk, .dusk, .night], "sunrise: and they change on time")
+    // The same moment each day, before and after a place's clocks change: the light goes by the clock on the wall.
+    func light(_ place: String, _ moment: String) -> LumaHour {
+        LumaHour.auto.light(at: ISO8601DateFormatter().date(from: moment)!, in: TimeZone(identifier: place)!)
+    }
+    check(light("America/New_York", "2026-03-07T09:30:00Z") == .night && light("America/New_York", "2026-03-08T09:30:00Z") == .dawn, "clock: New York's summer time begins (4:30, then 5:30)")
+    check(light("America/New_York", "2026-10-31T09:30:00Z") == .dawn && light("America/New_York", "2026-11-01T09:30:00Z") == .night, "clock: and ends")
+    check(light("Australia/Sydney", "2026-04-03T18:30:00Z") == .dawn && light("Australia/Sydney", "2026-04-05T18:30:00Z") == .night, "clock: Sydney's ends in April")
+    check(light("Asia/Shanghai", "2026-01-15T21:30:00Z") == .dawn && light("Asia/Shanghai", "2026-07-15T21:30:00Z") == .dawn, "clock: Shanghai has none")
+    check(LumaClock.day(at: ISO8601DateFormatter().date(from: "2026-01-01T03:00:00Z")!, in: TimeZone(identifier: "America/New_York")!) == "2025-12-31", "clock: the day is that place's too")
+    let newYork = Place("America/New_York")!, winter = ISO8601DateFormatter().date(from: "2026-01-15T12:00:00Z")!, summer = ISO8601DateFormatter().date(from: "2026-07-15T12:00:00Z")!
+    check(newYork.distance(at: winter) == "GMT-5" && newYork.distance(at: summer) == "GMT-4", "places: the distance from Greenwich is the day's")
+    check(Place("Asia/Kolkata")!.distance() == "GMT+5:30" && Place("America/St_Johns")!.distance(at: winter) == "GMT-3:30", "places: half hours too")
+    check(Place("Mars/Olympus") == nil && Set(Place.all.map(\.city)).count == Place.all.count, "places: each city once")
+    for (text, id) in [("北京", "Asia/Shanghai"), ("shanghai", "Asia/Shanghai"), ("纽约", "America/New_York"), ("new york", "America/New_York"), ("日本", "Asia/Tokyo"), ("sao paulo", "America/Sao_Paulo")] {
+        check(Place.matching(text).contains { $0.id == id }, "places: \(text) finds \(id) (got \(Place.matching(text).map(\.id)))")
+    }
+    check(LumaHour.dusk.light() == .dusk && LumaHour.auto.light() != .auto, "sunrise: a light that's kept stays")
+    let sunny = LumenStyle(dark: false, effect: .flow, glass: .sunrise)
+    check(sunny.harbour && !sunny.liquid && sunny.effect == .off, "sunrise: no other light in it")
+    check(!LumenStyle(dark: false).harbour && LumaGlass.offered.contains(.sunrise), "sunrise: only when chosen, and always offered")
+    for size in LumaTextSize.allCases {
+        let s = LumenStyle(dark: false, size: size, glass: .sunrise)
+        check(s.numberWidth >= 19.2 * s.brush, "sunrise: the sun fits its place at \(size)")
+        check(s.barePadding.bottom + s.cellPadding.bottom >= s.water(.row, height: 0) * 0.98, "sunrise: the words stand clear of the water at \(size)")
+    }
+    for hour in [LumaHour.dawn, .day, .dusk, .night] {
+        for dark in [false, true] {
+            for kind in [Harbour.Kind.row, .card] {
+                let s = LumenStyle(dark: dark, glass: .sunrise, hour: hour), high: CGFloat = kind == .row ? 55 : 200
+                let canvas = s.canvas(kind, dark: dark, height: high, radius: s.radius), picture = Harbour.paint(canvas)
+                var least = 1.0, most = 0.0
+                for y in stride(from: 0, to: canvas.horizon, by: 3) {
+                    for x in stride(from: 0, to: picture.width, by: 11) {
+                        let i = (y * picture.width + x) * 4, p = picture.pixels
+                        let grey = (0.3 * Double(p[i]) + 0.59 * Double(p[i + 1]) + 0.11 * Double(p[i + 2])) / 255
+                        (least, most) = (min(least, grey), max(most, grey))
+                    }
+                }
+                check(dark ? most < 0.47 : least > 0.67, String(format: "sunrise: ink holds on \(hour) \(kind) \(dark ? "dark" : "light") (%.2f to %.2f)", least, most))
+                // The ink is a colour, not black, and the words not chosen are fainter still: read against the worst spot there is.
+                let light = HarbourLight.of(hour), full = (dark ? light.foam : light.ink).rgb, faint = light.faint.rgb
+                func shine(_ c: SIMD3<Double>) -> Double {
+                    let l = [c.x, c.y, c.z].map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+                    return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]
+                }
+                let sky = shine(SIMD3(repeating: dark ? most : least))
+                for (what, strength, enough) in [("word", s.word, 4.5), ("number", s.label, 3)] {
+                    let ink = shine(full + (faint - full) * (1 - strength)), ratio = (max(sky, ink) + 0.05) / (min(sky, ink) + 0.05)
+                    check(ratio >= enough, String(format: "sunrise: a \(what) reads on \(hour) \(kind) \(dark ? "dark" : "light") (%.1f)", ratio))
+                }
+            }
+        }
+    }
+    let row = sunny.canvas(.row, dark: false, height: 55, radius: sunny.radius)
+    if let slab = Harbour.slab(row, width: 640) {
+        check(slab.width == 640 && slab.height == 110, "sunrise: a slab as large as its bar")
+        check(Harbour.slab(row, width: 640) === slab, "sunrise: kept for the next key")
+    } else {
+        check(false, "sunrise: a slab is poured")
+    }
+    for width in [2, 9, 40, 3000, 9000] { check(Harbour.slab(row, width: width)?.width == width, "sunrise: a slab \(width) wide") }
+
     // 16ac. What says AI assist is thinking: one mark, never two
     let thinker = PanelModel()
+    thinker.glass = .frosted
     thinker.showPinyin = false
     thinker.aiPending = true
     func mark(_ cat: LumaCat, pinyin: Bool = false) -> PanelModel.ThinkingMark {
-        thinker.cat = cat
+        thinker.catChoice = cat
         thinker.showPinyin = pinyin
         return thinker.thinkingMark
     }
     check(mark(.thinking) == .cat && mark(.off) == .spark && mark(.always) == .none, "thinking: the cat, else a spark")
     check(mark(.off, pinyin: true) == .none, "thinking: the pinyin line has its own spark")
+    thinker.glass = .sunrise
+    check(LumaCat.allCases.allSatisfy { mark($0) == .spark && thinker.cat == .off }, "thinking: no cat on 日出, whatever is chosen for it")
+    thinker.glass = .frosted
     thinker.laneStart = 1
     check(mark(.thinking) == .none, "thinking: over once an answer is on the bar")
 

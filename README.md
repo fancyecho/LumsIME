@@ -25,6 +25,12 @@ Luma 基于 [librime](https://github.com/rime/librime) 引擎与 [雾凇拼音 r
 
 想要更通透的，可以在「设置 → 外观 → 玻璃」里换成**液态**：背后的画面带着自己的颜色透过来，在边缘弯折，只有字底下那一片被柔化。它在照片和彩色画面上最好看，在纯深色的页面上边缘会比较亮。液态玻璃需要 macOS 27。
 
+同一处还有**日出**：玻璃里是雾中的海面，太阳停在选中的词旁边，代替它的序号，按方向键时带着水里的倒影移过去；竖排时按 ↓，太阳就往海面落。光跟着时间走，清晨、白天、黄昏、夜里（太阳换成月亮）各是一种，也可以只留一种。时间默认是这台 Mac 的，也可以在「时区」里换成别处的，按城市选，夏令时自动调整。浅色页面和深色页面各有一张画，看的是正在打字的页面，不是系统外观。
+
+| 清晨 | 黄昏 | 夜里 |
+|---|---|---|
+| <img src="docs/images/sunrise-dawn.png" width="240"> | <img src="docs/images/sunrise-dusk.png" width="240"> | <img src="docs/images/sunrise-night.png" width="240"> |
+
 选中的词下面有一小片亮起的玻璃，跟着选中项滑动；按 Shift 切换中 / 英时，它在「中」与「A」之间滑过。
 
 **描红**（在输入法菜单或「设置 → 外观 → 样式」里切换，默认仍是候选栏）：没有框。字先用朱墨写在你正写的这一行里，用的就是那里的字体；空格一按，墨从左往右压过去，变成黑字。正在打的那个字淡一些，表示还可能变；手停下来，别的读法才像小注一样出现在旁边：先列最可能的几个，每个都写全；这一行放不下时，排到下面。长句只写不一样的那几个字。AI 的读法用另一种墨写。墨色可选朱或蓝。
@@ -170,7 +176,7 @@ patch:
 - **看得见的改字**：后面的拼音让前面已经显示的字改对时（「这个家」打到 g 变成「这个价格」），旧字柔和虚化上浮，新字以镜头拉焦（focus-pull）般浮现到位，背后伴随一道跟随当前光效色彩的柔光淡去。
 - **上屏光点**（默认关闭）：上屏时，选中的光收成一颗光点，沿弧线飞进光标，光标亮一下，再有一道光从光标往回扫过刚写的这句话，然后淡去。光点的颜色跟着光效走，没开光效时是 Luma 的蓝色。连续上屏时每一颗都会播完。
 - **彩蛋**：「生日快乐」撒彩纸，「晚安」升起月亮，「爱你」飘出爱心，「加油」脉冲两下，「哈哈哈」光点蹦三下，「谢谢」冒出星光。每种每天最多一次。只有整句就是这个意思时才会出现：「我想你了」会，「我想你应该先看看」不会。
-- **小猫**：图标里那只猫。默认只在 AI 思考时出现：从候选栏右下角探出头，站在翻页箭头的位置上，想完就缩回去，所以不占地方，候选一个都不会挪。也可以让它一直在（会为它留出位置），这时它的视线跟着选中的词走，打「哈哈」会笑，打「晚安」会犯困。
+- **小猫**：图标里那只猫。默认只在 AI 思考时出现：从候选栏右下角探出头，站在翻页箭头的位置上，想完就缩回去，所以不占地方，候选一个都不会挪。也可以让它一直在（会为它留出位置），这时它的视线跟着选中的词走，打「哈哈」会笑，打「晚安」会犯困。用「日出」时它不出现，思考时换成三个小点。
 
 这些都属于候选栏，可以在「设置 → 外观 → 点缀」里改。开启「减弱动态效果」时，以上动效全部停止。
 
@@ -182,7 +188,7 @@ Rime 会记住同一个读音你常选哪个词。Luma 再多记一层：你在�
 
 词库跟不上的新词——网络流行语、专业术语、产品和人名——可以交给大语言模型推测。打字停顿约 0.3 秒后，Luma 把正在输入的拼音、本地候选和光标前的上文发给所选模型；模型最多给出 3 个读法，读音相近时也不会只剩一个。请求在后台进行，不会让打字等待，拼音变了就丢弃过时的回复。
 
-**候选不会跳。** 回复到达时，候选栏里已经显示的词一个都不挪：模型的读法（最多 3 个）一起排在候选栏最右端，用竖线隔开，编号固定是 **8、9、0**（每页 7 个候选，所以不会和前面冲突；改了每页候选数就用剩下的数字键），Tab 也能上屏第一个；已经排在前三位的读法不重复显示，只在原处把编号换成蓝色。AI 的读法没有图标，编号和字都用蓝墨写，像套印本里另一位批注的人。等待回复时，翻页箭头的位置上会探出一只小猫（关掉小猫时是三个小点）。用方向键选词或翻页后，这一批候选也不再变动。
+**候选不会跳。** 回复到达时，候选栏里已经显示的词一个都不挪：模型的读法（最多 3 个）一起排在候选栏最右端，用竖线隔开，编号固定是 **8、9、0**（每页 7 个候选，所以不会和前面冲突；改了每页候选数就用剩下的数字键），Tab 也能上屏第一个；已经排在前三位的读法不重复显示，只在原处把编号换成蓝色。AI 的读法没有图标，编号和字都用蓝墨写，像套印本里另一位批注的人。等待回复时，翻页箭头的位置上会探出一只小猫（关掉小猫或用「日出」时是三个小点）。用方向键选词或翻页后，这一批候选也不再变动。
 
 **排在第一位的**只由按键那一刻已经知道的事决定，依次是：你以前为这段拼音选过的 AI 候选（前面没有上文时）、你的接字习惯、同样上文下已经问过的模型首选——当 Rime 的第一位只是临时拼凑的词组（比如把 daishuyuzishi 拼成「带属于姿势」），或者模型根据上文判断它有把握时——否则是 Rime 自己的第一位。所以第一次遇到「代数余子式」要按 8，选过一次以后它就直接排第一。排第一的候选会被选中，空格直接上屏。
 
@@ -236,6 +242,12 @@ Luma is built on the [librime](https://github.com/rime/librime) engine with the 
 The bar is a piece of **frosted glass**: it smooths away everything behind it, to a deep grey on dark pages and an off-white on light ones, and the words are written in black or white to suit, so they can be read anywhere.
 
 For something clearer, choose **Liquid** under Settings → Appearance → Glass: what's behind comes through in its own colours and bends at the edge, and only the part under the words is softened. It's at its best over photos and colour; on a plain dark page its rim is rather bright. Liquid glass needs macOS 27.
+
+**Sunrise**, in the same place, has a picture in the glass: a sea in haze, with the sun beside the chosen word, in place of its number. It travels there with its road on the water as you press the arrows; down the vertical card, ↓ lowers it towards the sea. The light follows the clock, dawn, day, dusk and night (when the sun is the moon), or stays on the one you like. The clock is this Mac's, or that of any city you pick under Time zone, daylight saving and all. There's a picture for light pages and one for dark, and it goes by the page you're typing on, not by the system's appearance.
+
+| Dawn | Dusk | Night |
+|---|---|---|
+| <img src="docs/images/sunrise-dawn.png" width="240"> | <img src="docs/images/sunrise-dusk.png" width="240"> | <img src="docs/images/sunrise-night.png" width="240"> |
 
 A small patch of brighter glass marks the chosen word and glides along with it; when Shift switches between Chinese and English, it glides between 中 and A.
 
@@ -371,7 +383,7 @@ Measured with `scripts/eval_daily.sh` on 411 everyday clauses in full pinyin: th
 - **Corrections you can see**: when more pinyin makes Rime set right a character already on screen (这个家 becomes 这个价格 once g is typed), that character turns over into place with a short stroke of the accent fading under it.
 - **Landing light** (off by default): when a word goes in, the light under it gathers into a bead, arcs into the caret, the caret flares, and a glint runs back along what you just wrote before it fades. The bead takes the glow's colour, or Luma's blue with no glow. Words committed in quick succession each play to the end.
 - **Little moments**: 生日快乐 throws confetti, 晚安 raises a moon, 爱你 floats a heart, 加油 pulses twice, 哈哈哈 makes the light hop, 谢谢 pops sparkles. Each plays at most once a day, and only when that's what the whole phrase says: 我想你了 does, 我想你应该先看看 doesn't.
-- **The cat** from the icon. By default it shows only while AI assist thinks: it peeks up at the bar's bottom right, right where the page arrows are, and ducks away when it's done, so it takes no room and no candidate moves for it. It can also stay for good (the bar then keeps room for it); its eyes follow the chosen word, and it smiles at 哈哈 and dozes at 晚安.
+- **The cat** from the icon. By default it shows only while AI assist thinks: it peeks up at the bar's bottom right, right where the page arrows are, and ducks away when it's done, so it takes no room and no candidate moves for it. It can also stay for good (the bar then keeps room for it); its eyes follow the chosen word, and it smiles at 哈哈 and dozes at 晚安. On Sunrise it stays away, and three dots stand in for it while AI assist thinks.
 
 All of it can be changed under Settings → Appearance, and holds still under Reduce Motion.
 
@@ -383,7 +395,7 @@ Rime remembers which word you usually mean by a reading. Luma adds what came jus
 
 For words a dictionary can't keep up with (new slang, technical terms, product names and people), Luma can ask a language model. After a pause of about 0.3 s in typing, it sends the pinyin being typed, the local candidates and the text before the caret to the model you chose. The model gives up to three readings, so a near-homophone never leaves you with only one. Requests run in the background and never hold up typing, and replies for pinyin you've since changed are dropped.
 
-**Candidates never jump.** When a reply arrives, nothing already on the bar moves: a reading already among the first three candidates just has its number turn blue where it stands (AI readings carry no icon: they are written in blue ink, number and all, like a second commentator in a book printed in two colours), and the model's readings (up to three) join together at the right end of the bar, past a thin divider, always numbered **8, 9 and 0** (a page holds 7 candidates, so they never clash; with another page size they take the digits left over); Tab takes the first too. While the model thinks, the cat peeks up where the page arrows are (or three dots do, with the cat off). Once you move the highlight or turn the page, the candidates stay put.
+**Candidates never jump.** When a reply arrives, nothing already on the bar moves: a reading already among the first three candidates just has its number turn blue where it stands (AI readings carry no icon: they are written in blue ink, number and all, like a second commentator in a book printed in two colours), and the model's readings (up to three) join together at the right end of the bar, past a thin divider, always numbered **8, 9 and 0** (a page holds 7 candidates, so they never clash; with another page size they take the digits left over); Tab takes the first too. While the model thinks, the cat peeks up where the page arrows are (or three dots do, with the cat off or on Sunrise). Once you move the highlight or turn the page, the candidates stay put.
 
 **What comes first** is decided only by what's known the moment you press a key, in order: an AI candidate you picked for this pinyin before (when there's no text before the caret), your word habits, the model's first reading, if it was asked before with the same text before the caret, when Rime only assembled its own first choice from pieces (the way daishuyuzishi becomes 带属于姿势) or the model was sure of it from the text before, and otherwise Rime's own first choice. The first entry is highlighted, so Space takes it. So the first time 代数余子式 comes up you press 8; once you have, it comes first.
 
@@ -442,6 +454,8 @@ build/LumaIME.app/Contents/MacOS/LumaIME --demo         # an automatic demo
 | `Bar/BarFace.swift`, `CandidateArrangement.swift` | Its order, its numbers and its keys |
 | `Bar/CandidatePanel.swift`, `CandidateBarView.swift` | The floating panel and what's on it |
 | `Bar/GlassMaterials.swift`, `PanelStyle.swift`, `Moments.swift` | The glass and its light, style tokens, the little moments and the cat |
+| `Bar/Harbour.swift`, `HarbourViews.swift` | Sunrise: its colours, the painting and the glass over it; how light and dark pages choose between the two |
+| `Bar/BarSheet.swift` | Photographs the bar on light and dark pages, off screen (`LumaIME --bar-sheet <folder>`) |
 | `Sources/Inline/` | 描红 |
 | `Inline/InlineFace.swift`, `InlineChoices.swift` | Its order, its numbers and its keys: the three rules |
 | `Inline/InlineReading.swift`, `InlineNotes.swift` | What stands in the line; what stands beside it, and where |

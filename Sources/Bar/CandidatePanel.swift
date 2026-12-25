@@ -14,6 +14,8 @@ final class PanelModel {
     var showPinyin = LumaSettings.showPinyin
     var textSize = LumaSettings.textSize
     var glass = LumaSettings.glass
+    /// 日出's light as it is now: looked at again each time the panel comes up.
+    var hour = LumaSettings.hour.light()
     var candidates: [RimeCandidateItem] = []
     var highlighted = 0
     var hovered: Int? = nil
@@ -83,8 +85,10 @@ final class PanelModel {
     /// change has come, 0 to 1.
     var revised: [Int: Character] = [:]
     var reviseProgress: CGFloat = 1
-    /// When the cat shows, and how far it has peeked up, 0 to 1.
-    var cat = LumaSettings.cat
+    /// When the cat shows, and how far it has peeked up, 0 to 1. (Never on 日出: a cat in the corner of the sea
+    /// looked stuck on. The choice is kept for the other glasses.)
+    var cat: LumaCat { glass == .sunrise ? .off : catChoice }
+    var catChoice = LumaSettings.cat
     var catRise: CGFloat = 0
     /// Where each cell is on the window's canvas (top left at zero), for a landing to start from.
     /// Not observed: it is read only when a word is committed.
@@ -284,6 +288,17 @@ final class CandidatePanel {
     func setGlass(_ glass: LumaGlass) {
         LumaSettings.glass = glass
         model.glass = glass
+        settleCat()
+    }
+
+    func setHour(_ hour: LumaHour) {
+        LumaSettings.hour = hour
+        model.hour = hour.light()
+    }
+
+    func setTimeZone(_ place: String?) {
+        LumaSettings.timeZone = place
+        model.hour = LumaSettings.hour.light()
     }
 
     func setTextSize(_ size: LumaTextSize) {
@@ -296,9 +311,14 @@ final class CandidatePanel {
 
     func setCat(_ cat: LumaCat) {
         LumaSettings.cat = cat
-        model.cat = cat
+        model.catChoice = cat
+        settleCat()
+    }
+
+    /// At once where the settings now have it: up for good, or out of sight.
+    private func settleCat() {
         endTrack("cat")
-        model.catRise = cat == .always ? 1 : 0
+        model.catRise = model.cat == .always ? 1 : 0
         catUp = false
     }
 
@@ -332,6 +352,7 @@ final class CandidatePanel {
             && target.minX > lastCaret.minX
         let isDark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let color: Color = {
+            if model.glass == .sunrise { return HarbourLight.of(model.hour).glow.color }
             switch model.glow {
             case .flow:
                 return Spectrum.color(at: Date().timeIntervalSinceReferenceDate / Spectrum.period, lightness: 0.72, chroma: 0.17)
@@ -495,6 +516,7 @@ final class CandidatePanel {
 
     private func present(near caret: NSRect) {
         guard !Self.silent else { return }
+        if !model.visible { model.hour = LumaSettings.hour.light() }
         model.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let target = screen(for: caret)
         if window.isVisible {
@@ -808,7 +830,8 @@ final class CandidatePanel {
         let gap: CGFloat = 6
         let margin = Self.margin
 
-        var x = rect.minX - 12
+        // 日出's first word starts where the pinyin does.
+        var x = rect.minX - (model.glass == .sunrise && model.mode == .candidates ? LumenStyle.firstWord(model.vertical, size: model.textSize) : 12)
         if model.mode == .candidates, let anchor, abs(anchor.caretX - rect.minX) < 1 { x = anchor.x }
         let lane = !model.vertical && model.laneStart != nil && !model.laneCompact ? model.laneWidth : 0
         x = min(x, visible.maxX - (size.width - lane) - 4)

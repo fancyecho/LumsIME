@@ -124,8 +124,7 @@ enum MomentMemory {
         if LumaSettings.argument("--moments") == "always" { return true }
         let defaults = UserDefaults.standard
         var played = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-        let today = "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
+        let today = LumaClock.day()
         guard played[mood.rawValue] != today else { return false }
         played[mood.rawValue] = today
         defaults.set(played, forKey: key)

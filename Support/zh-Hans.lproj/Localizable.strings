@@ -192,6 +192,20 @@
 "prefs.glass" = "玻璃";
 "prefs.glass.liquid.desc" = "通透，边缘会折射背后的画面。";
 "prefs.glass.frosted.desc" = "把背后的内容完全揉匀，字最清楚。";
+"glass.sunrise" = "日出";
+"prefs.glass.sunrise.desc" = "玻璃里是雾中的海面，太阳停在选中的词旁边。";
+"prefs.hour" = "光线";
+"prefs.hour.desc" = "清晨、白天、黄昏、夜里各是一种光，跟着时间换，也可以只留一种。";
+"prefs.zone" = "时区";
+"prefs.zone.desc" = "现在是 %@，用「%@」的光。夏令时会自动调整。";
+"prefs.zone.system" = "跟着系统";
+"prefs.zone.search" = "搜索城市";
+"prefs.zone.none" = "没有找到";
+"hour.auto" = "跟着时间";
+"hour.dawn" = "清晨";
+"hour.day" = "白天";
+"hour.dusk" = "黄昏";
+"hour.night" = "夜里";
 
 "prefs.style" = "样式";
 "style.bar" = "候选栏";
@@ -225,6 +239,7 @@
 "tips.inline.rest" = "手停一下，别的读法才出现，先列最可能的几个";
 "tips.inline.line" = "染不了色的底上，改在字下画一道细线";
 "prefs.section.motion.desc" = "光效、小猫、光点和彩蛋。";
+"prefs.section.motion.sunrise" = "光点和彩蛋。";
 "prefs.apps.elsewhere" = "还有 %d 个没装在这台 Mac 上";
 
 /* 描红: how it goes, and a word to try it on */

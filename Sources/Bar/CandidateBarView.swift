@@ -43,6 +43,18 @@ struct PanelRoot: View {
     }
 }
 
+extension PanelModel {
+    /// The settings it carries, and the Mac's own, as one style. (`effect` for a glass without its 光效.)
+    func style(_ scheme: ColorScheme, _ access: PanelAccessibility, effect: LumaGlow? = nil) -> LumenStyle {
+        LumenStyle(dark: scheme == .dark, access: access, effect: effect ?? glow, size: textSize, glass: glass, hour: hour)
+    }
+
+    /// Whether anything on the bar is one of Luma's own marks (see Pass.mark).
+    var marked: Bool {
+        aiPending || candidates.contains { $0.ai || $0.seconded || $0.corrected != nil } || header.lead.contains(where: \.corrected)
+    }
+}
+
 // MARK: - Candidate bar (horizontal & vertical)
 
 private struct CellFrameKey: PreferenceKey {
@@ -74,7 +86,7 @@ struct CandidateBar: View {
 
     var body: some View {
         let _ = FrameProbe.count("bar")
-        let s = LumenStyle(dark: scheme == .dark, access: access, effect: model.glow, size: model.textSize, glass: model.glass)
+        let s = model.style(scheme, access)
         let motion = FlowMotion(style: s, reduceMotion: model.reduceMotion, shown: model.live)
         content(s, motion, .frame)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
@@ -90,9 +102,11 @@ struct CandidateBar: View {
                     // Use `proxy.size` immediately on first frame / growth so the glass plate never
                     // lags behind the text at `0×0` (which would briefly expose a white pill).
                     let plateSize = (model.live && !model.barGrowing && model.barSize != .zero) ? model.barSize : proxy.size
-                    GlassPlate(style: s, radius: s.radius, motion: motion,
-                               light: anchors[model.highlighted].map { proxy[$0] },
-                               glowLevel: glowLevel, outerGlowLevel: outerGlowLevel, shadowLevel: shadowLevel)
+                    let chosen = anchors[model.highlighted].map { proxy[$0] }
+                    GlassPlate(style: s, radius: s.radius, motion: motion, light: chosen,
+                               glowLevel: glowLevel, outerGlowLevel: outerGlowLevel, shadowLevel: shadowLevel,
+                               kind: model.vertical ? .card : .row, sun: chosen.map { s.sun(in: $0, vertical: model.vertical) },
+                               moveToken: model.moveToken, glide: glide)
                         .frame(width: plateSize.width, height: plateSize.height)
                         // The cat rides the glass, not the words: when the bar grows or shrinks
                         // it moves with the glass's own edge, on the same spring, so it never
@@ -100,14 +114,15 @@ struct CandidateBar: View {
                         .overlay { CatCorner(model: model, style: s, motion: motion, animated: animated) }
                         // Room is taken at once, with the words that need it, so nothing spills past
                         // the edge and the cat arrives with it; it is given back gently.
-                        .animation(animated && !model.barGrowing ? Pace.ease() : nil,
+                        // (日出's card isn't: each height is a picture of its own.)
+                        .animation(animated && !model.barGrowing && !(s.harbour && model.vertical) ? Pace.ease() : nil,
                                    value: model.barSize)
                         .frame(width: proxy.size.width, height: proxy.size.height,
                                alignment: model.flipped ? .bottomLeading : .topLeading)
                 }
             }
             // The text itself, last, so it reads everything beneath it: glass, light and lens.
-            .overlay { Ink(style: s) { content(s, motion, $0) } }
+            .overlay { Ink(style: s, marked: model.marked) { content(s, motion, $0) } }
             // Over the ink, only while a correction plays: its light (see RevisedWord).
             .overlay {
                 if !model.revised.isEmpty {
@@ -148,6 +163,8 @@ struct CandidateBar: View {
         .padding(model.showPinyin ? s.outerPadding : s.barePadding)
     }
 
+    private var hasFoot: Bool { model.hasPrev || model.hasNext || model.cat == .always || model.thinkingMark != .none }
+
     private func verticalContent(_ s: LumenStyle, _ motion: FlowMotion, _ pass: Pass) -> some View {
         VStack(alignment: .leading, spacing: s.pt(4)) {
             if model.showPinyin {
@@ -157,24 +174,26 @@ struct CandidateBar: View {
             verticalCells(s, motion, pass)
             // The foot of the card: arrows at one end, and the cat's corner at the other, which it
             // always has to itself.
-            if model.hasPrev || model.hasNext || model.cat == .always || model.thinkingMark != .none {
+            if hasFoot {
                 HStack(spacing: s.pt(6)) {
+                    // (On 日出 the arrows stand to the right: the left is where the sun's road lies on the water.)
+                    if s.harbour { Spacer(minLength: s.pt(8)) }
                     PageMark(model: model, style: s, pass: pass, horizontal: true)
-                    Spacer(minLength: s.pt(8))
-                    Color.clear.frame(width: s.pt(CatView.size.width + 6), height: s.pt(18))
+                    if !s.harbour { Spacer(minLength: s.pt(8)) }
+                    Color.clear.frame(width: s.harbour ? s.pt(2) : s.pt(CatView.size.width + 6), height: s.pt(18))
                 }
                 .padding(.top, s.pt(2))
             }
         }
         .frame(minWidth: s.pt(168))
-        .padding(EdgeInsets(top: s.pt(model.showPinyin ? 10 : 7), leading: s.pt(6), bottom: s.pt(7), trailing: s.pt(6)))
+        .padding(s.cardPadding(header: model.showPinyin, foot: hasFoot))
     }
 
     /// A correction's light takes the colour the lens has: 流光's hue of the moment, 柔光's tint, or
     /// the accent with no 光效. A fixed blue over a pink or gold lens muddied both.
     private func correctionLight(_ s: LumenStyle, _ motion: FlowMotion) -> Color {
         switch s.effect {
-        case .off: s.accent
+        case .off: s.harbour ? HarbourLight.of(s.hour).glow.color : s.accent
         case .soft: s.lensTint
         case .flow: Spectrum.color(at: motion.time(Date()) / Spectrum.period)
         }
@@ -266,11 +285,11 @@ struct CandidateBar: View {
                 let corner = s.radius - s.outerPadding.bottom
                 if let hovered = model.hovered, hovered != model.highlighted, let hAnchor = anchors[hovered] {
                     let hRect = proxy[hAnchor]
-                    HoverHighlight(size: hRect.size, radius: corner)
+                    HoverHighlight(size: hRect.size, radius: corner, style: s)
                         .offset(x: hRect.minX, y: hRect.minY)
                         .animation(animated ? .easeOut(duration: 0.12) : nil, value: model.hovered)
                 }
-                if let anchor = anchors[model.highlighted] {
+                if !s.harbour, let anchor = anchors[model.highlighted] {  // (日出's sun is in its plate)
                     let rect = proxy[anchor]
                     let anchorPoint: UnitPoint = vertical
                         ? (model.moveDirection > 0 ? .bottom : .top)
@@ -373,16 +392,16 @@ private struct HeaderLine: View {
         // Corrected syllables keep the accent's colour, so a fixed typo reads at a glance; the rest is ink.
         let lead = h.lead.enumerated().reduce(Text("")) { line, item in
             let (i, syllable) = item
-            let color = syllable.corrected ? (pass == .frame ? s.accent : Color.clear) : pass.ink(s.headerLead)
+            let color = syllable.corrected ? pass.mark(s) : pass.ink(s.headerLead, s)
             return line + Text(i == 0 ? "" : " ") + Text(syllable.text).foregroundStyle(color)
         }
         HStack(spacing: s.pt(5)) {
-            (lead + Text(joint + h.rest).foregroundStyle(pass.ink(s.headerRest)))
+            (lead + Text(joint + h.rest).foregroundStyle(pass.ink(s.headerRest, s)))
                 .font(s.headerFont)
                 .tracking(s.headerTracking)
                 .lineLimit(1)
             if model.aiPending && model.cat == .off {  // else the cat says so
-                Waiting(size: 8 * s.scale, color: pass == .frame ? s.accent : .clear, moving: pass == .frame && model.live && !model.reduceMotion)
+                Waiting(size: 8 * s.scale, color: pass.mark(s), moving: model.live && !model.reduceMotion)
                     .transition(.opacity)
             }
         }
@@ -410,40 +429,48 @@ private struct CandidateCell: View {
 
     var body: some View {
         let s = style
-        let font = s.wordFont
+        let font = s.wordFont(chosen: selected)
         // Emoji keep their own colours: drawn as they are, not turned into ink. So does what the model
         // wrote, in an ink of its own, number and all: that says whose it is, with no sign beside it. Of a
         // word of Rime's that the model came to as well, the number alone.
-        let own: Color? = item.isEmoji ? .primary : item.ai ? s.accent : nil
-        let ink = own.map { pass == .frame ? $0 : .clear } ?? pass.ink(selected ? 1 : s.word)
+        let ink = item.isEmoji ? (pass == .frame ? .primary : .clear) : item.ai ? pass.mark(s) : pass.inkColor(s)
+        let strength = item.isEmoji || item.ai ? 1 : pass.inkOpacity(selected ? 1 : s.word)
+        // On 日出 the sun takes the place of the chosen word's number: Space takes the word, and with a figure on
+        // it the sun was a badge. (Shown after all where the settings ask for plain edges.)
+        let onSun = s.harbour && selected, marked = item.ai || item.seconded
+        let number = onSun && s.border ? (pass == .frame ? HarbourLight.of(s.hour).figure.color : .clear) : marked ? pass.mark(s) : pass.inkColor(s)
+        let numberStrength = onSun ? (s.border ? 1 : 0) : marked ? 1 : pass.inkOpacity(selected ? s.labelSelected : s.label)
         // The word the light leaves dims as the light's soft edge goes, not before: dimmed at once
         // with the light still behind it, it first faded and then, the light gone, stood out
         // again, a flicker as it shrank.
         let inkGlide = selected || glide == nil ? glide : .easeOut(duration: Pace.step * 1.2).delay(0.02)
         HStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: s.labelGap) {
+            HStack(alignment: s.harbour ? .center : .firstTextBaseline, spacing: s.labelGap) {
                 Text(item.label)
                     .font(s.labelFont)
                     .monospacedDigit()
-                    .frame(minWidth: vertical ? s.pt(10) : nil, alignment: .trailing)
-                    .foregroundStyle(item.ai || item.seconded ? (pass == .frame ? s.accent : .clear) : pass.inkColor())
-                    .opacity(item.ai || item.seconded ? 1 : pass.inkOpacity(selected ? s.labelSelected : s.label))
+                    .frame(minWidth: s.harbour ? s.numberWidth : vertical ? s.pt(10) : nil, alignment: s.harbour ? .center : .trailing)
+                    .foregroundStyle(number)
+                    .opacity(numberStrength)
                     .animation(inkGlide, value: moveToken)
                 Group {
                     if revised.isEmpty {
                         Text(item.text).font(font)
-                            .foregroundStyle(own != nil ? ink : pass.inkColor())
-                            .opacity(own != nil ? 1 : pass.inkOpacity(selected ? 1 : s.word))
+                            // (日出's chosen word is set heavier: at once, or SwiftUI draws every weight between, in
+                            // every pass, on every frame the sun is on its way.)
+                            .contentTransition(.identity)
+                            .foregroundStyle(ink)
+                            .opacity(strength)
                             .animation(inkGlide, value: moveToken)
                     } else {
-                        RevisedWord(text: item.text, revised: revised, progress: reviseProgress, font: font, ink: ink,
+                        RevisedWord(text: item.text, revised: revised, progress: reviseProgress, font: font, ink: ink.opacity(strength),
                                     light: correctionLight, pass: pass)
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if pass == .frame, !item.ai, item.corrected != nil {
+                    if !item.ai, item.corrected != nil {
                         Circle()
-                            .fill(s.accent)
+                            .fill(pass.mark(s))
                             .frame(width: s.pt(4), height: s.pt(4))
                             .opacity(selected ? 1 : 0.75)
                             .offset(x: s.pt(5), y: s.pt(2))
@@ -452,10 +479,10 @@ private struct CandidateCell: View {
                 if !item.comment.isEmpty {
                     Text(item.comment)
                         .font(s.commentFont)
-                        .foregroundStyle(pass.ink(selected ? s.labelSelected : s.label))
+                        .foregroundStyle(pass.ink(selected ? s.labelSelected : s.label, s))
                 }
             }
-            .modifier(Magnify(lens: lens, index: index, vertical: vertical, room: s.pt(vertical ? 12 : 6),
+            .modifier(Magnify(lens: lens, index: index, vertical: vertical, room: s.harbour ? 0 : s.pt(vertical ? 12 : 6),
                               pivot: s.pt(10) + s.labelGap))
             if vertical {
                 Spacer(minLength: 4)
@@ -599,7 +626,7 @@ struct Waiting: View {
         Image(systemName: "ellipsis")
             .font(.system(size: size, weight: .bold))
             .foregroundStyle(color)
-            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: moving)
+            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: moving && color != .clear)
     }
 }
 
@@ -612,9 +639,9 @@ private struct LaneFold: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: style.labelGap) {
             Text(label).font(style.labelFont).monospacedDigit()
-            Text(verbatim: "⋯").font(style.wordFont)
+            Text(verbatim: "⋯").font(style.wordFont(chosen: false))
         }
-        .foregroundStyle(pass == .frame ? style.accent : .clear)
+        .foregroundStyle(pass.mark(style))
         .fixedSize()
         .padding(style.cellPadding)
     }
@@ -713,7 +740,7 @@ private struct PageMark: View {
     }
 
     private var spark: some View {
-        Waiting(size: 9 * style.scale, color: pass == .frame ? style.accent : .clear, moving: pass == .frame && model.live && !model.reduceMotion)
+        Waiting(size: 9 * style.scale, color: pass.mark(style), moving: model.live && !model.reduceMotion)
     }
 
     @ViewBuilder
@@ -722,7 +749,7 @@ private struct PageMark: View {
         // A target a few points wider than the glyph, taken back out of the layout, so it's
         // easier to hit and lays out (and looks) exactly as before.
         let icon = Image(systemName: systemName)
-            .foregroundStyle(pass.ink(strength))
+            .foregroundStyle(pass.ink(strength, style))
             .padding(style.pt(2))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
@@ -748,7 +775,7 @@ struct ToastView: View {
     @Environment(\.panelAccessibility) private var access
 
     var body: some View {
-        let s = LumenStyle(dark: scheme == .dark, access: access, effect: model.glow, size: model.textSize, glass: model.glass)
+        let s = model.style(scheme, access)
         let motion = FlowMotion(style: s, reduceMotion: model.reduceMotion, shown: model.live)
         let glowLevel: Double = 1
         let outerGlowLevel = pow(Double(model.reveal), 3)
@@ -756,16 +783,19 @@ struct ToastView: View {
         let lensX = model.toastChinese ? 0 : segment.width
         glyphs(.frame, s)
             .background(alignment: .leading) {
-                Lens(size: segment, radius: segment.height / 2, style: s, motion: motion, glowLevel: glowLevel)
-                    .offset(x: lensX)
+                if !s.harbour {
+                    Lens(size: segment, radius: segment.height / 2, style: s, motion: motion, glowLevel: glowLevel)
+                        .offset(x: lensX)
+                }
             }
             .padding(inset)
             .background {
                 GlassPlate(style: s, radius: segment.height / 2 + inset, motion: motion,
                            light: CGRect(origin: CGPoint(x: inset + lensX, y: inset), size: segment),
-                           glowLevel: glowLevel, outerGlowLevel: outerGlowLevel, shadowLevel: pow(Double(model.reveal), 2))
+                           glowLevel: glowLevel, outerGlowLevel: outerGlowLevel, shadowLevel: pow(Double(model.reveal), 2),
+                           sun: CGPoint(x: inset + lensX + segment.width / 2, y: inset + segment.height / 2))
             }
-            .overlay { Ink(style: s) { glyphs($0, s).padding(inset) } }
+            .overlay { Ink(style: s, marked: false) { glyphs($0, s).padding(inset) } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(model.toastChinese
                                 ? L10n.t("toast.chinese", fallback: "中文")
@@ -776,8 +806,8 @@ struct ToastView: View {
 
     private func glyphs(_ pass: Pass, _ s: LumenStyle) -> some View {
         HStack(spacing: 0) {
-            glyph("中", font: .system(size: 12.5 * s.scale, weight: .medium), on: model.toastChinese, pass, s)
-            glyph("A", font: .system(size: 12 * s.scale, weight: .semibold, design: .rounded), on: !model.toastChinese, pass, s)
+            glyph("中", font: .system(size: 12.5 * s.scale, weight: s.harbour ? .regular : .medium), on: model.toastChinese, pass, s)
+            glyph("A", font: .system(size: 12 * s.scale, weight: s.harbour ? .medium : .semibold, design: .rounded), on: !model.toastChinese, pass, s)
         }
     }
 
@@ -785,7 +815,7 @@ struct ToastView: View {
         let segment = Self.segment(s)
         return Text(text)
             .font(font)
-            .foregroundStyle(pass.ink(on ? 1 : s.label))
+            .foregroundStyle(s.harbour && on ? (pass == .frame ? HarbourLight.of(s.hour).figure.color : .clear) : pass.ink(on ? 1 : s.label, s))
             .frame(width: segment.width, height: segment.height)
     }
 }
@@ -797,7 +827,7 @@ struct StatusToastView: View {
     @Environment(\.panelAccessibility) private var access
 
     var body: some View {
-        let s = LumenStyle(dark: scheme == .dark, access: access, effect: .off, size: model.textSize, glass: model.glass)
+        let s = model.style(scheme, access, effect: .off)
         let motion = FlowMotion(style: s, reduceMotion: model.reduceMotion, shown: model.live)
         let inset = EdgeInsets(top: s.pt(6), leading: s.pt(11), bottom: s.pt(6), trailing: s.pt(12))
         label(.frame, s)
@@ -811,11 +841,11 @@ struct StatusToastView: View {
     private func label(_ pass: Pass, _ s: LumenStyle) -> some View {
         HStack(spacing: s.pt(6)) {
             Circle()
-                .fill(pass == .frame ? s.accent : .clear)
+                .fill(pass.mark(s))
                 .frame(width: s.pt(5.5), height: s.pt(5.5))
             Text(model.statusText)
-                .font(.system(size: 12.5 * s.scale, weight: .medium))
-                .foregroundStyle(pass.ink(0.9))
+                .font(.system(size: 12.5 * s.scale, weight: s.harbour ? .regular : .medium))
+                .foregroundStyle(pass.ink(0.9, s))
                 .lineLimit(1)
         }
         .fixedSize()

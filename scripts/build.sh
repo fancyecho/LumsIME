@@ -10,16 +10,18 @@ C=$APP/Contents
 rm -rf $APP
 mkdir -p $C/MacOS $C/Frameworks $C/Resources/zh_CN.lproj $C/Resources/zh-Hans.lproj $C/Resources/en.lproj $C/SharedSupport
 
-# ARCHS="arm64" for a quicker single-arch build while iterating.
-slices=()
+# ARCHS="arm64" for a quicker single-arch build while iterating. (Both at once: a compile keeps one core busy.)
+slices=(); pids=()
 for arch in ${=ARCHS:-arm64 x86_64}; do
   swiftc -O -swift-version 5 -target $arch-apple-macos14.0 \
     -import-objc-header Support/Bridging.h -I $RIME/include \
     -L $RIME/lib -lrime -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
     -framework Cocoa -framework InputMethodKit -framework SwiftUI -framework Carbon \
-    -module-cache-path build/cache Sources/**/*.swift -o build/LumaIME-$arch
+    -module-cache-path build/cache Sources/**/*.swift -o build/LumaIME-$arch &
+  pids+=($!)
   slices+=(build/LumaIME-$arch)
 done
+for pid in $pids; do wait $pid; done
 lipo -create $slices -output $C/MacOS/LumaIME
 rm -f $slices
 
